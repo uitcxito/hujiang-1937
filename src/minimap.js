@@ -88,6 +88,9 @@ function makeNearbyMap() {
   ink.strokeStyle = "#a59b7c";
   ink.lineWidth = 2;
   ink.stroke();
+  ink.fillStyle = "#a3b399";
+  ink.fillRect(redwoodGrove.u - redwoodGrove.w / SCALE / 2, redwoodGrove.v - redwoodGrove.d / SCALE / 2,
+    redwoodGrove.w / SCALE, redwoodGrove.d / SCALE);
   // Read the existing road mask once, including the short garden approaches.
   const roads = ink.createImageData(mapWidth, mapHeight);
   for (let y = 0; y < mapHeight; y++) {

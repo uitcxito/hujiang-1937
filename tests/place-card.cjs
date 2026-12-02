@@ -133,7 +133,7 @@ async function check() {
         matches: !el("placeCard").hidden && el("placesPanel").hidden &&
           lead === site.story && anecdote.textContent === site.anecdote &&
           anecdote.hidden === !site.anecdote && el("placeTitle").textContent === site.name &&
-          el("typeline").textContent === (site.year ? site.year + " · 沪江校舍" : "沪江校园 · 1937") &&
+          el("typeline").textContent === (site.id === 183 ? "校园景观 · 现场照片复原" : site.year ? site.year + " · 沪江校舍" : "沪江校园 · 1937") &&
           el("evidence").textContent === site.record.observed &&
           el("inference").textContent === "复原推定 · " + site.record.inferred &&
           el("sourceLink").getAttribute("href") === site.record.source &&
@@ -141,7 +141,7 @@ async function check() {
           el("mapSource").getAttribute("href") === ARCHIVE && photosMatch,
       };
     }));
-    assert.equal(entries.length, 60);
+    assert.equal(entries.length, 61);
     assert.deepEqual(entries.filter((entry) => !entry.lead || !entry.matches).map((entry) => entry.name), []);
     assert.equal(new Set(entries.map((entry) => entry.lead)).size, entries.length);
 
@@ -211,7 +211,7 @@ async function check() {
       }));
     }
     assert.deepEqual(errors, []);
-    console.log("60 place introductions, optional stories, historic name lookup, shield shape and offline desktop/mobile interactions passed.");
+    console.log("61 place introductions, optional stories, historic name lookup, shield shape and offline desktop/mobile interactions passed.");
   } finally {
     await browser.close();
   }

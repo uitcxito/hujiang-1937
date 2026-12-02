@@ -22,14 +22,22 @@ function paintLand() {
     mapG.lineWidth = width;
     mapG.stroke();
   }
-  for (const [width, pts] of paths) {
+  function paintRoad([width, pts], center) {
     for (const [extra, c] of [
       [2.4, "#350000"],
       [1.1, "#870000"],
-      [0, "#ff0000"],
+      [0, center],
     ])
       line(pts, width / SCALE + extra, c);
   }
+  for (const lane of paths)
+    if (!grovePaths.includes(lane)) paintRoad(lane, "#ff0000");
+  // At a fork, the softer shoulder of one lane must not erase another lane's paving.
+  // Red keeps the routes visible to grass and the map. Blue selects the grove's bricks.
+  mapG.save();
+  mapG.globalCompositeOperation = "lighten";
+  for (const lane of grovePaths) paintRoad(lane, "#ff00ff");
+  mapG.restore();
   line(track, 6.8, "#00df00", true);
   for (const s of sites.filter(
     (s) => s.id < 200 && s.style !== "gate" && s.style !== "auditorium" && s.style !== "landmark",
@@ -104,6 +112,32 @@ function groundY(x, z) {
     Math.min(3.5, Math.max(0, (3.5 - shore) * 0.4))
   );
 }
+function grovePavingTexture() {
+  const tile = canvas(512), ctx = tile.getContext("2d");
+  ctx.fillStyle = "#77685a";
+  ctx.fillRect(0, 0, tile.width, tile.height);
+  // Pairs of 22 × 11 cm pavers run crosswise in alternating squares.
+  let seed = 142166;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let row = 0; row < 8; row++)
+    for (let col = 0; col < 8; col++) {
+      const horizontal = (row + col) % 2 === 0;
+      const w = horizontal ? 64 : 32, h = horizontal ? 32 : 64;
+      for (let half = 0; half < 2; half++) {
+        const x = col * 64 + (horizontal ? 0 : half * w);
+        const y = row * 64 + (horizontal ? half * h : 0);
+        ctx.fillStyle = `hsl(${12 + random() * 9} 23% ${46 + random() * 10}%)`;
+        ctx.beginPath();
+        ctx.roundRect(x + 0.9, y + 0.9, w - 1.8, h - 1.8, 1.2);
+        ctx.fill();
+        for (let i = 0; i < 40; i++) {
+          ctx.fillStyle = i % 2 ? "#51392925" : "#e3c9ae38";
+          ctx.fillRect(x + 2 + random() * (w - 5), y + 2 + random() * (h - 5), 1.2, 0.9);
+        }
+      }
+    }
+  return texture(tile);
+}
 function terrain(scene) {
   const mask = new T.CanvasTexture(roadMask);
   mask.flipY = false;
@@ -111,6 +145,7 @@ function terrain(scene) {
   mask.anisotropy = 8;
   const m = std(0xffffff);
   const contact = groundContact();
+  const grovePaving = grovePavingTexture();
   const noise =
     "float hash2(vec2 p){return fract(sin(dot(mod(p,173.0),vec2(41.37,73.17)))*4127.12);} float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);}";
   m.onBeforeCompile = (sh) => {
@@ -118,6 +153,7 @@ function terrain(scene) {
     sh.uniforms.groundContact = { value: contact };
     sh.uniforms.soilPhoto = { value: scans.gravel_road_Diffuse };
     sh.uniforms.grassPhoto = { value: scans.sparse_grass_Diffuse };
+    sh.uniforms.grovePaving = { value: grovePaving };
     sh.vertexShader =
       "varying vec2 terrainXZ;\n" +
       sh.vertexShader.replace(
@@ -125,13 +161,13 @@ function terrain(scene) {
         "#include <begin_vertex>\nterrainXZ=position.xz;",
       );
     sh.fragmentShader =
-      "uniform sampler2D roadMask,soilPhoto,grassPhoto,groundContact;varying vec2 terrainXZ;\n" +
+      "uniform sampler2D roadMask,soilPhoto,grassPhoto,groundContact,grovePaving;varying vec2 terrainXZ;\n" +
       noise +
       "\n" +
       sh.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
- vec2 p=terrainXZ;vec2 uv=(p/${SCALE}+vec2(780.,370.))/vec2(1600.,800.);vec2 mask=texture2D(roadMask,uv).rg*step(0.,uv.x)*step(0.,uv.y)*step(uv.x,1.)*step(uv.y,1.);
+ vec2 p=terrainXZ;vec2 uv=(p/${SCALE}+vec2(780.,370.))/vec2(1600.,800.);vec3 mask=texture2D(roadMask,uv).rgb*step(0.,uv.x)*step(0.,uv.y)*step(uv.x,1.)*step(uv.y,1.);
  float grassMix=noise2(p*.13)*.54+noise2(p*.59)*.26+noise2(p*.032)*.2;
  float closeDetail=1.-smoothstep(.1,.8,length(fwidth(p)));float gravel=noise2(p*24.)-.5,blade=noise2(p*vec2(38.,18.))-.5;
  vec3 meadow=mix(vec3(.057,.106,.033),vec3(.211,.266,.09),grassMix)+closeDetail*blade*.065;
@@ -139,12 +175,17 @@ function terrain(scene) {
  vec3 dust=texture2D(soilPhoto,p*.52).rgb, turf=texture2D(grassPhoto,p*.66).rgb;
  meadow*=clamp(.64+dot(turf,vec3(.28,.58,.14))*5.5,.52,1.46);
  path=mix(path,dust*vec3(1.38,1.45,1.39)+vec3(.070,.065,.050),.77);
+ vec3 pavers=texture2D(grovePaving,p/1.76).rgb*(.89+.20*grassMix);
+ path=mix(path,pavers,smoothstep(.24,.78,mask.b));
  float shelter=1.-texture2D(groundContact,clamp(uv,0.,1.)).r;
  float shoulder=1.-abs(mask.r*2.-1.);
  float breakup=noise2(p*3.1)*.55+noise2(p*.76)*.45;
  float road=smoothstep(.035,.92,mask.r+(breakup-.5)*(.21+shoulder*.42));
  vec3 leafEarth=mix(vec3(.12,.085,.044),vec3(.24,.181,.096),breakup);
  meadow=mix(meadow,leafEarth,smoothstep(.08,.70,shelter)*.78);
+ vec2 groveEdge=vec2(${redwoodGrove.w / 2},${redwoodGrove.d / 2})-abs(p-vec2(${redwoodGrove.x},${redwoodGrove.z}));
+ float groveBed=smoothstep(.05,1.15,min(groveEdge.x,groveEdge.y)+(breakup-.5)*.65);
+ meadow=mix(meadow,mix(vec3(.037,.054,.028),vec3(.088,.111,.065),grassMix),groveBed*.9);
  vec3 ground=mix(meadow,path,road);
  ground=mix(ground,leafEarth,shoulder*(.15+.30*breakup));
  ground*=1.-shelter*.52;

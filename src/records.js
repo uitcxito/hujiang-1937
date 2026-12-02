@@ -4,6 +4,11 @@ const campusHistories = ["沪江大学历史建筑故事", "https://iso.usst.edu
 const residenceByOutline = "住宅名后的序号供导览定位。旧图没有逐户列出门牌，房屋外观依据本处轮廓和同期同类住宅推定。";
 const residenceByGroup = "住宅名后的序号供导览定位。旧图和修缮图只能比对到住宅群，单栋外观参照同组住宅，附屋高度与背面仍是估计。";
 const buildingRecords = {
+  183: {
+    observed: "现场照片中可见高直的水杉、林下棕榈和砖径，远处隔着草坪是大礼堂。",
+    inferred: "林地边界和两处入口依现场描述定位，树位、树高和小路弯度依照片估计。林景参照今天的校园。",
+    source: ARCHIVE,
+  },
   101: {
     observed: "1917年开业，老图将其置于校门旁。旧照可见两层主体、坡顶上的小窗和立面贯通的水平线脚。",
     inferred: "树木遮住了部分首层，入口位置、背立面、墙色与屋顶坡度为推定。",

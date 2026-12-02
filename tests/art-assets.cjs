@@ -40,7 +40,7 @@ async function run() {
             t.wood.geometry.attributes.position.count,
             t.leaves.geometry.attributes.position.count,
           ]),
-          placements: [...new Set(hujiang.treeTrunks.map((t) => t.species + "-" + t.form))].length,
+          placements: [...new Set(hujiang.treeTrunks.map((t) => t.species + "-" + t.form))],
           independent: siteMeshes.every(
             (m) => !m.geometry.hasAttribute("siteId") && m.geometry.attributes.uv,
           ),
@@ -51,7 +51,8 @@ async function run() {
       assert.deepEqual(inventory.ids, [121, 153, 190]);
       assert(inventory.independent);
       assert.equal(inventory.types.length, 9);
-      assert.equal(inventory.placements, 9);
+      for (const [species, form] of inventory.types)
+        assert(inventory.placements.includes(species + "-" + form));
       for (const species of ["camphor", "zelkova", "maple"]) {
         const forms = inventory.types.filter((t) => t[0] === species);
         assert.deepEqual(
