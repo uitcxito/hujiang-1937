@@ -52,8 +52,9 @@ function explore() {
   scene.add(landmarks);
   landmarks.traverse(o => { if(o.isMesh) buildings.push(o); });
   dressAuditoriumPaths(scene);
-  const trees = vegetation(scene, sun, camera),
-    flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks),
+  const trees = vegetation(scene, sun, camera);
+  trees.trunks.push(...plantCampusGrove(scene));
+  const flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks),
     blades = grass(scene);
   reflectCampusWindows(renderer,scene,landmarks);
   const gate = byId.get(190),
@@ -212,6 +213,11 @@ function explore() {
     if (s.approach) {
       const [x, z] = point(...s.approach);
       if (legal(x, z)) {
+        if (s === redwoodGrove) {
+          const [lookX, lookZ] = point(907, 338);
+          setWalk(x, z, s, { lookX, lookZ, pitch: 0.12 });
+          return;
+        }
         setWalk(x, z, s, { lookZ: s.z + (s.id === 121 ? 3 : 0), pitch: s.id === 154 ? 0.27 : 0.15 });
         return;
       }
@@ -259,7 +265,8 @@ function explore() {
     el("readPlace").hidden = !fromMap;
     showIntroduction(!fromMap);
     if (fromMap) placeCard.querySelector("details").open = false;
-    el("typeline").textContent = s.year ? s.year + " · 沪江校舍" : "沪江校园 · 1937";
+    el("typeline").textContent = s === redwoodGrove ? "校园景观 · 现场照片复原" : s.year ? s.year + " · 沪江校舍" : "沪江校园 · 1937";
+    el("landHere").textContent = s === redwoodGrove ? "到林间步行 →" : "到建筑旁步行 →";
     el("placeTitle").textContent = s.name;
     el("placeStory").textContent = s.story;
     const anecdote = el("placeAnecdote");
@@ -514,6 +521,7 @@ function explore() {
   });
   function locationName(pos) {
     if (mode === "walk" && viewLabel && Math.hypot(pos.x - viewLabel.x, pos.z - viewLabel.z) < 8) return viewLabel.name;
+    if (insideGrove(pos.x, pos.z)) return redwoodGrove.name + (mode === "drone" ? "上空" : "");
     const nearest = sites.reduce((a, s) =>
       Math.hypot(s.x - pos.x, s.z - pos.z) < Math.hypot(a.x - pos.x, a.z - pos.z) ? s : a,
     );
@@ -695,7 +703,8 @@ function explore() {
   };
   for (const id of ["walk", "home", "landHere"]) el(id).addEventListener("click", ambience.unlock);
   quality();
-  gateView();
+  if (location.hash === "#redwood-grove") relocate(redwoodGrove);
+  else gateView();
   let last = performance.now();
   function render(now) {
     requestAnimationFrame(render);

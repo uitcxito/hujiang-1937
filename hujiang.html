@@ -925,8 +925,8 @@ a {
         <h2>校园导览</h2>
         <button class="close" aria-label="关闭导览">×</button>
       </div>
-      <label for="placeQuery">按名称定位建筑</label
-      ><input id="placeQuery" type="search" placeholder="输入建筑名称" />
+      <label for="placeQuery">按名称定位校园地点</label
+      ><input id="placeQuery" type="search" placeholder="输入地点名称" />
       <div id="placeList"></div>
     </section>
     <section class="panel" id="settingsPanel" hidden>
@@ -2034,6 +2034,11 @@ site(
   "1905年，筹办沪江的人选中了黄浦江西岸的滩地。涨潮时这里常被水淹，建校者要先垫高地面，再盖教室和宿舍。",
   "1908年为思晏堂奠基，许多来宾从上海乘轮船抵达，在泥滩上岸。他们登岸时看见的，是芦苇间的砖堆和脚手架。后来校园的红砖楼就从这里一幢幢建了起来。",
 );
+// The square is measured between the two frontage roads, with its east edge at Breaker Hall.
+const redwoodGrove = site(
+  183, "水杉林", 1062, 298, 98, 98, 20, "landmark", "",
+  "思裴堂和老图书馆之间是一片方形林地。沿格致堂或思晏堂旁的小道进林，在高高的水杉树冠下回望，可以从树干之间看到草坪对面的大礼堂。",
+);
 const byId = new Map(sites.map((s) => [s.id, s]));
 for (const [id, ...aliases] of [
   [101, "普济医院", "McLeish Infirmary"],
@@ -2050,16 +2055,16 @@ for (const [id, ...aliases] of [
   [132, "女生体育馆", "Edmands Hall"],
   [133, "Greenhouse"],
   [141, "科学楼", "格致堂", "Science Hall"],
-  [142, "湛恩纪念图书馆", "Library"],
+  [142, "老图书馆", "湛恩纪念图书馆", "Library"],
   [151, "校园商店", "College Store"],
   [152, "北堂", "North Hall", "North Dormitory"],
-  [153, "Yates Hall"],
+  [153, "思燕堂", "思宴堂", "Yates Hall"],
   [154, "Water Tower"],
   [161, "哈斯克体育馆", "北体育馆", "Haskell Gymnasium"],
   [162, "White Swimming Pool"],
   [163, "East Hall"],
   [164, "Printing Shop"],
-  [166, "Breaker Hall"],
+  [166, "思飞堂", "Breaker Hall"],
   [167, "Evanston Hall"],
   [168, "男生膳厅", "University Dining Hall"],
   [181, "Biological Garden"],
@@ -2069,6 +2074,7 @@ for (const [id, ...aliases] of [
 for (const [id, u, v] of [
   [121, 825, 379],
   [141, 990, 326],
+  [183, 1077, 297],
   [163, 1009, 111],
   [161, 1052, 230],
   [142, 1101, 337],
@@ -2139,7 +2145,13 @@ const facadeViews = [
 for (const [id, azimuth, tilt, distance, height] of facadeViews)
   byId.get(id).photoView = { azimuth, tilt, distance, height };
 // Each polyline is a road centreline. Widths are in metres.
+const grovePaths = [
+  [1.75, [[995, 348], [1015, 324], [1031, 311], [1050, 303], [1077, 297], [1098, 283], [1107, 249]]],
+  [1.65, [[1000, 253], [1015, 267], [1027, 285], [1039, 297], [1050, 303]]],
+  [1.65, [[1086, 347], [1087, 328], [1084, 310], [1077, 297]]],
+];
 const paths = [
+  ...grovePaths,
   [
     2.7,
     [
@@ -3232,14 +3244,22 @@ function paintLand() {
     mapG.lineWidth = width;
     mapG.stroke();
   }
-  for (const [width, pts] of paths) {
+  function paintRoad([width, pts], center) {
     for (const [extra, c] of [
       [2.4, "#350000"],
       [1.1, "#870000"],
-      [0, "#ff0000"],
+      [0, center],
     ])
       line(pts, width / SCALE + extra, c);
   }
+  for (const lane of paths)
+    if (!grovePaths.includes(lane)) paintRoad(lane, "#ff0000");
+  // At a fork, the softer shoulder of one lane must not erase another lane's paving.
+  // Red keeps the routes visible to grass and the map. Blue selects the grove's bricks.
+  mapG.save();
+  mapG.globalCompositeOperation = "lighten";
+  for (const lane of grovePaths) paintRoad(lane, "#ff00ff");
+  mapG.restore();
   line(track, 6.8, "#00df00", true);
   for (const s of sites.filter(
     (s) => s.id < 200 && s.style !== "gate" && s.style !== "auditorium" && s.style !== "landmark",
@@ -3314,6 +3334,32 @@ function groundY(x, z) {
     Math.min(3.5, Math.max(0, (3.5 - shore) * 0.4))
   );
 }
+function grovePavingTexture() {
+  const tile = canvas(512), ctx = tile.getContext("2d");
+  ctx.fillStyle = "#77685a";
+  ctx.fillRect(0, 0, tile.width, tile.height);
+  // Pairs of 22 × 11 cm pavers run crosswise in alternating squares.
+  let seed = 142166;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let row = 0; row < 8; row++)
+    for (let col = 0; col < 8; col++) {
+      const horizontal = (row + col) % 2 === 0;
+      const w = horizontal ? 64 : 32, h = horizontal ? 32 : 64;
+      for (let half = 0; half < 2; half++) {
+        const x = col * 64 + (horizontal ? 0 : half * w);
+        const y = row * 64 + (horizontal ? half * h : 0);
+        ctx.fillStyle = `hsl(${12 + random() * 9} 23% ${46 + random() * 10}%)`;
+        ctx.beginPath();
+        ctx.roundRect(x + 0.9, y + 0.9, w - 1.8, h - 1.8, 1.2);
+        ctx.fill();
+        for (let i = 0; i < 40; i++) {
+          ctx.fillStyle = i % 2 ? "#51392925" : "#e3c9ae38";
+          ctx.fillRect(x + 2 + random() * (w - 5), y + 2 + random() * (h - 5), 1.2, 0.9);
+        }
+      }
+    }
+  return texture(tile);
+}
 function terrain(scene) {
   const mask = new T.CanvasTexture(roadMask);
   mask.flipY = false;
@@ -3321,6 +3367,7 @@ function terrain(scene) {
   mask.anisotropy = 8;
   const m = std(0xffffff);
   const contact = groundContact();
+  const grovePaving = grovePavingTexture();
   const noise =
     "float hash2(vec2 p){return fract(sin(dot(mod(p,173.0),vec2(41.37,73.17)))*4127.12);} float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);}";
   m.onBeforeCompile = (sh) => {
@@ -3328,6 +3375,7 @@ function terrain(scene) {
     sh.uniforms.groundContact = { value: contact };
     sh.uniforms.soilPhoto = { value: scans.gravel_road_Diffuse };
     sh.uniforms.grassPhoto = { value: scans.sparse_grass_Diffuse };
+    sh.uniforms.grovePaving = { value: grovePaving };
     sh.vertexShader =
       "varying vec2 terrainXZ;\n" +
       sh.vertexShader.replace(
@@ -3335,13 +3383,13 @@ function terrain(scene) {
         "#include <begin_vertex>\nterrainXZ=position.xz;",
       );
     sh.fragmentShader =
-      "uniform sampler2D roadMask,soilPhoto,grassPhoto,groundContact;varying vec2 terrainXZ;\n" +
+      "uniform sampler2D roadMask,soilPhoto,grassPhoto,groundContact,grovePaving;varying vec2 terrainXZ;\n" +
       noise +
       "\n" +
       sh.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
- vec2 p=terrainXZ;vec2 uv=(p/${SCALE}+vec2(780.,370.))/vec2(1600.,800.);vec2 mask=texture2D(roadMask,uv).rg*step(0.,uv.x)*step(0.,uv.y)*step(uv.x,1.)*step(uv.y,1.);
+ vec2 p=terrainXZ;vec2 uv=(p/${SCALE}+vec2(780.,370.))/vec2(1600.,800.);vec3 mask=texture2D(roadMask,uv).rgb*step(0.,uv.x)*step(0.,uv.y)*step(uv.x,1.)*step(uv.y,1.);
  float grassMix=noise2(p*.13)*.54+noise2(p*.59)*.26+noise2(p*.032)*.2;
  float closeDetail=1.-smoothstep(.1,.8,length(fwidth(p)));float gravel=noise2(p*24.)-.5,blade=noise2(p*vec2(38.,18.))-.5;
  vec3 meadow=mix(vec3(.057,.106,.033),vec3(.211,.266,.09),grassMix)+closeDetail*blade*.065;
@@ -3349,12 +3397,17 @@ function terrain(scene) {
  vec3 dust=texture2D(soilPhoto,p*.52).rgb, turf=texture2D(grassPhoto,p*.66).rgb;
  meadow*=clamp(.64+dot(turf,vec3(.28,.58,.14))*5.5,.52,1.46);
  path=mix(path,dust*vec3(1.38,1.45,1.39)+vec3(.070,.065,.050),.77);
+ vec3 pavers=texture2D(grovePaving,p/1.76).rgb*(.89+.20*grassMix);
+ path=mix(path,pavers,smoothstep(.24,.78,mask.b));
  float shelter=1.-texture2D(groundContact,clamp(uv,0.,1.)).r;
  float shoulder=1.-abs(mask.r*2.-1.);
  float breakup=noise2(p*3.1)*.55+noise2(p*.76)*.45;
  float road=smoothstep(.035,.92,mask.r+(breakup-.5)*(.21+shoulder*.42));
  vec3 leafEarth=mix(vec3(.12,.085,.044),vec3(.24,.181,.096),breakup);
  meadow=mix(meadow,leafEarth,smoothstep(.08,.70,shelter)*.78);
+ vec2 groveEdge=vec2(${redwoodGrove.w / 2},${redwoodGrove.d / 2})-abs(p-vec2(${redwoodGrove.x},${redwoodGrove.z}));
+ float groveBed=smoothstep(.05,1.15,min(groveEdge.x,groveEdge.y)+(breakup-.5)*.65);
+ meadow=mix(meadow,mix(vec3(.037,.054,.028),vec3(.088,.111,.065),grassMix),groveBed*.9);
  vec3 ground=mix(meadow,path,road);
  ground=mix(ground,leafEarth,shoulder*(.15+.30*breakup));
  ground*=1.-shelter*.52;
@@ -4722,6 +4775,11 @@ const campusHistories = ["沪江大学历史建筑故事", "https://iso.usst.edu
 const residenceByOutline = "住宅名后的序号供导览定位。旧图没有逐户列出门牌，房屋外观依据本处轮廓和同期同类住宅推定。";
 const residenceByGroup = "住宅名后的序号供导览定位。旧图和修缮图只能比对到住宅群，单栋外观参照同组住宅，附屋高度与背面仍是估计。";
 const buildingRecords = {
+  183: {
+    observed: "现场照片中可见高直的水杉、林下棕榈和砖径，远处隔着草坪是大礼堂。",
+    inferred: "林地边界和两处入口依现场描述定位，树位、树高和小路弯度依照片估计。林景参照今天的校园。",
+    source: ARCHIVE,
+  },
   101: {
     observed: "1917年开业，老图将其置于校门旁。旧照可见两层主体、坡顶上的小窗和立面贯通的水平线脚。",
     inferred: "树木遮住了部分首层，入口位置、背立面、墙色与屋顶坡度为推定。",
@@ -6457,6 +6515,9 @@ function makeNearbyMap() {
   ink.strokeStyle = "#a59b7c";
   ink.lineWidth = 2;
   ink.stroke();
+  ink.fillStyle = "#a3b399";
+  ink.fillRect(redwoodGrove.u - redwoodGrove.w / SCALE / 2, redwoodGrove.v - redwoodGrove.d / SCALE / 2,
+    redwoodGrove.w / SCALE, redwoodGrove.d / SCALE);
   // Read the existing road mask once, including the short garden approaches.
   const roads = ink.createImageData(mapWidth, mapHeight);
   for (let y = 0; y < mapHeight; y++) {
@@ -6718,6 +6779,422 @@ function bindCampusControls(screen, actions) {
 
 </script>
     <script>
+// Opposite feather-like shoots on a deciduous conifer bough. The small gaps
+// between needles are part of the alpha texture, including in its cast shadow.
+function redwoodSprayTexture() {
+  const sheet = canvas(256, 384), ink = sheet.getContext("2d");
+  function stroke(x, y, endX, endY, width, color) {
+    ink.strokeStyle = color;
+    ink.lineWidth = width;
+    ink.beginPath();
+    ink.moveTo(x, y);
+    ink.lineTo(endX, endY);
+    ink.stroke();
+  }
+  ink.lineCap = "round";
+  let seed = 83561;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const spineX = t => 128 + 15 * Math.sin(t * 4.6) + 12 * t;
+  for (let i = 0; i < 22; i++)
+    stroke(spineX(i / 22), 382 - i * 17, spineX((i + 1) / 22), 365 - i * 17, 2.3, "#887c59");
+  const needles = ["#b4aa79", "#ab9c73", "#c3b588", "#a39e71", "#b4aa80"];
+  for (let pair = 0; pair < 14; pair++) {
+    const level = (pair + 0.4 + random() * 0.48) / 14;
+    for (const side of [-1, 1]) {
+      const x = spineX(level), y = 382 - level * 374 + side * random() * 5;
+      const dx = side * (11 + 92 * Math.sin(Math.PI * (0.24 + 0.74 * level))) * (0.60 + random() * 0.58);
+      const dy = -Math.abs(dx) * (0.32 + random() * 0.68);
+      stroke(x, y, x + dx, y + dy, 1.6, "#a3936e");
+      for (let n = 1; n <= 18; n++) {
+        const t = (n + random() * 0.38) / 19, x0 = x + dx * t, y0 = y + dy * t;
+        const length = (4 + 8 * Math.sin(Math.PI * t)) * (0.75 + random() * 0.56) * (1.1 - 0.5 * level);
+        const shade = needles[(pair * 3 + n) % needles.length];
+        stroke(x0, y0, x0 + side * length * 0.45, y0 - length, 2.2, shade);
+        stroke(x0, y0, x0 + side * length, y0 + length * 0.59, 2.1, shade);
+      }
+    }
+  }
+  // Give clear texels the local needle colour as well. Otherwise low mip levels
+  // average in transparent black and outline each shoot with a dark band.
+  const rgba = ink.getImageData(0, 0, sheet.width, sheet.height).data;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3] === 0) {
+      rgba[i] = 178;
+      rgba[i + 1] = 164;
+      rgba[i + 2] = 119;
+    }
+  }
+  const map = new T.DataTexture(rgba, sheet.width, sheet.height);
+  map.flipY = map.generateMipmaps = true;
+  map.minFilter = T.LinearMipmapLinearFilter;
+  map.magFilter = T.LinearFilter;
+  map.anisotropy = 8;
+  map.colorSpace = T.SRGBColorSpace;
+  map.needsUpdate = true;
+  return map;
+}
+
+function redwoodGeometry(form) {
+  let seed = 87219 + form * 4091;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const wood = { pos: [], uv: [], indices: [] }, sprays = { pos: [], uv: [], indices: [] };
+  const tau = Math.PI * 2, h = form ? 20.6 : 19.5, baseOfCrown = form ? 8.9 : 7.4;
+  const lean = form ? 0.33 : -0.41;
+  const centre = y => new V(lean * (y / h) ** 2, y, 0.16 * (y / h));
+  const offset = (a, radius, rise) => new V(Math.cos(a) * radius, rise, Math.sin(a) * radius);
+
+  function limb(path, radii, sides, fluted = false) {
+    const first = wood.pos.length / 3;
+    const axis = new V().subVectors(path[path.length - 1], path[0]).normalize();
+    const across = new V().crossVectors(axis, Math.abs(axis.y) > 0.8 ? new V(0, 0, 1) : new V(0, 1, 0)).normalize();
+    const around = new V().crossVectors(axis, across).normalize();
+    let length = 0;
+    path.forEach((p, ring) => {
+      if (ring) length += p.distanceTo(path[ring - 1]);
+      for (let s = 0; s <= sides; s++) {
+        const a = tau * s / sides;
+        const grooves = fluted ? 1 + 0.14 * Math.exp(-Math.max(0, p.y) * 0.65) * Math.cos(6 * a) : 1;
+        const r = radii[ring] * grooves;
+        const v = p.clone().addScaledVector(across, r * Math.cos(a)).addScaledVector(around, r * Math.sin(a));
+        wood.pos.push(v.x, v.y, v.z);
+        wood.uv.push(s / sides, length * 0.33);
+        if (s < sides && ring) {
+          const i = first + (ring - 1) * (sides + 1) + s;
+          wood.indices.push(i, i + 1, i + sides + 1, i + 1, i + sides + 2, i + sides + 1);
+        }
+      }
+    });
+  }
+
+  function spray(root, a, reach, width, rise, roll) {
+    const tip = root.clone().add(offset(a, reach, rise));
+    const side = offset(a + Math.PI / 2, Math.cos(roll) * width / 2, Math.sin(roll) * width / 2);
+    const mid = root.clone().lerp(tip, 0.5);
+    mid.y += width * 0.14;
+    const first = sprays.pos.length / 3;
+    for (const p of [root.clone().sub(side), root.clone().add(side), tip.clone().add(side), tip.clone().sub(side), mid])
+      sprays.pos.push(p.x, p.y, p.z);
+    sprays.uv.push(0, 0, 1, 0, 1, 1, 0, 1, 0.5, 0.5);
+    for (let i = 0; i < 4; i++) sprays.indices.push(first + i, first + (i + 1) % 4, first + 4);
+  }
+
+  // Fluting at the roots settles into a straight, uninterrupted leader.
+  limb([-0.10, 0.25, 1.3, 5.4, 9.2, 14.1, 17.6, h].map(centre),
+    [0.55, 0.44, 0.34, 0.285, 0.235, 0.15, 0.072, 0.012], 24, true);
+  for (let k = 0; k < 9; k++) {
+    const y = 2.9 + k * 0.62, a = k * 2.4 + random();
+    limb([centre(y), centre(y).add(offset(a, 0.27 + random() * 0.21, 0.06 + random() * 0.13))], [0.078, 0.031], 5);
+  }
+  // Opposed limbs turn around the leader as they rise. The bare lower bole
+  // opens the walking-height sightline beneath the much wider crown.
+  for (let level = 0; level < 29; level++) {
+    const t = level / 29, y = baseOfCrown + (t + (random() - 0.5) * 0.026) * (h - baseOfCrown);
+    const bearing = level * 1.54 + 0.34 * Math.sin(level * 0.7);
+    for (const side of [0, Math.PI]) {
+      const a = bearing + side + (random() - 0.5) * 0.45;
+      const radius = (0.17 + 2.87 * Math.pow(1 - t, 0.68)) * (0.59 + 0.53 * random());
+      const start = centre(y + random() * 0.19);
+      const elbow = start.clone().add(offset(a - 0.09, radius * 0.52, -0.14 + 0.71 * random() + 0.20 * t));
+      const end = start.clone().add(offset(a, radius, 0.18 + 1.02 * random() + 0.53 * t));
+      limb([start, elbow, end], [0.084 * (1 - t) + 0.014, 0.042 * (1 - t) + 0.012, 0.009], 5);
+      for (let j = 0; j < 14; j++) {
+        const f = 0.14 + 0.06 * (j + random() * 0.7);
+        const anchor = f < 0.52 ? start.clone().lerp(elbow, f / 0.52) : elbow.clone().lerp(end, (f - 0.52) / 0.48);
+        const angle = a + (j % 2 ? -1 : 1) * (0.32 + random() * 0.99);
+        const length = (0.36 + 0.38 * random() + 0.22 * radius) * (1 - 0.39 * f);
+        spray(anchor, angle, length, length * (0.52 + 0.34 * random()),
+          length * (-0.61 + 1.20 * random() + 0.29 * t), (random() - 0.5) * 2.5);
+      }
+    }
+  }
+  function geometry({ pos, uv, indices }) {
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    g.computeBoundingBox();
+    return g;
+  }
+  const foliage = geometry(sprays), branches = geometry(wood);
+  // Each little spray receives light like a cluster of differently inclined
+  // needles. Continuous crown normals avoid outlining the support triangles.
+  const norm = new V(), normals = foliage.getAttribute("normal");
+  for (let i = 0; i < normals.count; i++) {
+    norm.set(sprays.pos[3 * i], 2.1, sprays.pos[3 * i + 2]).normalize();
+    normals.setXYZ(i, norm.x, norm.y, norm.z);
+  }
+  const bounds = branches.boundingBox.clone().union(foliage.boundingBox);
+  let radius = 0;
+  for (let i = 0; i < sprays.pos.length; i += 3)
+    radius = Math.max(radius, Math.hypot(sprays.pos[i], sprays.pos[i + 2]));
+  return { branches, foliage, radius, top: bounds.max.y };
+}
+
+function plantRedwoods(scene, sites) {
+  if (!sites.length) return [];
+  const bark = arborModels[0].wood.material.clone();
+  bark.color.multiply(new T.Color(0xd8b69c));
+  const leaves = new T.MeshLambertMaterial({
+    color: 0xc5c4b0, map: redwoodSprayTexture(), side: T.DoubleSide, alphaTest: 0.23, alphaToCoverage: true,
+  });
+  leaves.onBeforeCompile = lightPlantCards;
+  const stands = [[], []];
+  for (const [x, z, size = 1] of sites) {
+    const hash = (Math.imul(Math.round(x * 100), 73856093) ^ Math.imul(Math.round(z * 100), 19349663)) >>> 0;
+    stands[hash >>> 31].push({ x, z, size, hash });
+  }
+  const pickables = [], dummy = new T.Object3D(), tint = new T.Color();
+  const tones = [0xe6c5a2, 0xcaba99, 0xa4b78b, 0xe7b293, 0xbec099];
+  stands.forEach((plants, form) => {
+    if (!plants.length) return;
+    const { branches, foliage, radius, top } = redwoodGeometry(form);
+    const woodMesh = new T.InstancedMesh(branches, bark, plants.length);
+    const leafMesh = new T.InstancedMesh(foliage, leaves, plants.length);
+    woodMesh.name = "Dawn redwood trunks";
+    leafMesh.name = "Dawn redwood sprays";
+    plants.forEach(({ x, z, size, hash }, i) => {
+      const width = size * (0.86 + (hash % 29) * 0.01);
+      const height = size * (0.89 + ((hash >>> 8) % 27) * 0.01);
+      dummy.position.set(x, groundY(x, z), z);
+      dummy.rotation.y = (hash / 4294967296) * Math.PI * 2;
+      dummy.scale.set(width, height, width);
+      dummy.updateMatrix();
+      woodMesh.setMatrixAt(i, dummy.matrix);
+      leafMesh.setMatrixAt(i, dummy.matrix);
+      leafMesh.setColorAt(i, tint.setHex(tones[hash % tones.length]));
+      treeTrunks.push({ x, z, r: 0.41 * width, crownRadius: radius * width,
+        top: dummy.position.y + top * height, species: "metasequoia", form });
+    });
+    for (const mesh of [woodMesh, leafMesh]) {
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      scene.add(mesh);
+    }
+    pickables.push(woodMesh);
+  });
+  return pickables;
+}
+
+</script>
+    <script>
+// Three different sprays of arching strap leaves share one texture and material.
+function groveSedgeGeometry(random) {
+  const width = 256, height = 160, c = canvas(3 * width, height), ctx = c.getContext("2d");
+  const positions = [], normals = [], uv = [], indices = [];
+  for (let strip = 0; strip < 3; strip++) {
+    // Distribute the roots across a small swath. Short leaning leaves fill the space
+    // between the taller arching ones, including the otherwise bare gap at soil level.
+    ctx.save();
+    ctx.translate(strip * width, 0);
+    const lean = (random() - 0.5) * 45;
+    for (let i = 0; i < 195; i++) {
+      const root = 28 + random() * 200;
+      const reach = (random() - 0.5) * 118 + lean + (root - 128) * 0.32;
+      const tip = Math.max(4, Math.min(width - 4, root + reach));
+      const edge = Math.abs(root - 128) / 128;
+      const rise = (0.54 + random() * 0.46) * (111 - edge * 42);
+      const tipY = height - rise * (1 - Math.abs(reach) / 188);
+      const kneeX = root + (tip - root) * 0.4, kneeY = height - rise * 1.58;
+      const bladeWidth = 1.0 + 1.35 * random();
+      const shade = 26 + random() * 10;
+      const ink = ctx.createLinearGradient(0, height, 0, tipY);
+      ink.addColorStop(0, 'hsl(116, 17%, ' + (shade - 7) + '%)');
+      ink.addColorStop(0.65, 'hsl(111, 19%, ' + shade + '%)');
+      ink.addColorStop(1, 'hsl(96, 18%, ' + (shade + 2) + '%)');
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.moveTo(root - bladeWidth, height);
+      ctx.quadraticCurveTo(kneeX - bladeWidth, kneeY, tip, tipY);
+      ctx.quadraticCurveTo(kneeX + bladeWidth, kneeY, root + bladeWidth, height);
+      ctx.fill();
+    }
+    ctx.restore();
+    const a = strip * Math.PI / 3, dx = Math.cos(a), dz = Math.sin(a);
+    const base = positions.length / 3;
+    for (const [t, y, bend] of [[0, 0, 0], [1, 0.39, 0.15]]) {
+      for (const side of [-1, 1]) {
+        positions.push(side * dx * 0.55 - dz * bend, y, side * dz * 0.55 + dx * bend);
+        normals.push(dx * side * 0.19, 0.98, dz * side * 0.19);
+        uv.push((strip + (side + 1) / 2) / 3, t);
+      }
+    }
+    indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(indices);
+  const map = new T.CanvasTexture(c);
+  map.colorSpace = T.SRGBColorSpace;
+  const material = new T.MeshLambertMaterial({ map, alphaTest: 0.28, side: T.DoubleSide });
+  material.onBeforeCompile = lightPlantCards;
+  return { geometry, material };
+}
+
+function groveFanPalmGeometry(random) {
+  const positions = [], colors = [], indices = [];
+  function vertex(x, y, z, rgb, light) {
+    positions.push(x, y, z);
+    colors.push(rgb[0] * light, rgb[1] * light, rgb[2] * light);
+    return positions.length / 3 - 1;
+  }
+  const bark = [0.085, 0.058, 0.032], frond = [0.054, 0.15, 0.069];
+  // Rough leaf bases wrap a slender trunk just below the fan.
+  for (let k = 0; k <= 32; k++) {
+    const y = 3.2 * k / 32;
+    const radius = 0.105 + 0.018 * (k % 2) + 0.03 * Math.pow(k / 32, 2);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const base = vertex(Math.cos(a) * radius + 0.13 * (k / 32) ** 2, y,
+        Math.sin(a) * radius, bark, 0.67 + 0.37 * (k % 2) + 0.2 * random());
+      if (k > 0) {
+        const next = i === 7 ? base - 7 : base + 1;
+        indices.push(base - 8, base, next - 8, next - 8, base, next);
+      }
+    }
+  }
+  for (let i = 0; i < 18; i++) {
+    const a = i * 2.4 + random() * 0.17, dx = Math.cos(a), dz = Math.sin(a);
+    const lift = (i / 17) * 1.5 - 0.51;
+    const reach = 0.59 + random() * 0.24, spread = 0.59 + random() * 0.21;
+    const centerY = 2.96 + i * 0.015;
+    const hubX = 0.13 + dx * reach, hubZ = dz * reach, hubY = centerY + lift * 0.52;
+    const root = vertex(0.13, centerY, 0, bark, 0.86);
+    const petioleL = vertex(hubX - dz * 0.027, hubY, hubZ + dx * 0.027, frond, 0.66);
+    const petioleR = vertex(hubX + dz * 0.027, hubY, hubZ - dx * 0.027, frond, 0.66);
+    indices.push(root, petioleL, petioleR);
+    const tilt = 0.22 + lift;
+    const fan = vertex(hubX, hubY, hubZ, frond, 0.58);
+    const segments = 23;
+    // A pleated palmate blade opens into split, dropping points around a single hub.
+    function blade(angle, r, yOffset, light) {
+      const along = Math.cos(angle) * r, across = Math.sin(angle) * r;
+      return vertex(hubX + dx * Math.cos(tilt) * along - dz * across,
+        hubY + Math.sin(tilt) * along + yOffset,
+        hubZ + dz * Math.cos(tilt) * along + dx * across, frond, light);
+    }
+    let last = blade(-1.58, spread * 0.52, -0.035, 0.66);
+    for (let j = 0; j < segments; j++) {
+      const angle = -1.58 + (j + 0.5) * 3.16 / segments;
+      const fold = blade(angle, spread * 0.58, 0.065, 1.05);
+      const notch = blade(angle + 1.58 / segments, spread * (0.53 + random() * 0.14), 0, 0.66);
+      const tip = blade(angle, spread * (0.88 + random() * 0.14), -0.09 - random() * 0.14, 0.86);
+      indices.push(fan, last, fold, last, tip, fold, fan, fold, notch, fold, tip, notch);
+      last = notch;
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+// All coordinates and clearances are in world metres. Palm heights measure to the crown base.
+function plantGroveFloor(scene, bounds, canPlant, palms) {
+  let seed = 0x54391a;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const [minX, minZ, maxX, maxZ] = bounds;
+  const tufts = [], spacing = 0.48;
+  for (let rowZ = minZ; rowZ < maxZ; rowZ += spacing) {
+    for (let rowX = minX; rowX < maxX; rowX += spacing) {
+      const x = rowX + (0.17 + 0.66 * random()) * spacing;
+      const z = rowZ + (0.17 + 0.66 * random()) * spacing;
+      const s = 0.77 + random() * 0.41 + 0.13 * Math.sin(1.24 * x + 0.57 * z);
+      // Allow leaf tips to soften the shoulder, while palm stems use full clearance.
+      if (canPlant(x, z, 0.20 * s, 0.78)) tufts.push([x, z, s]);
+    }
+  }
+  const dummy = new T.Object3D();
+  if (tufts.length) {
+    const { geometry, material } = groveSedgeGeometry(random);
+    const bed = new T.InstancedMesh(geometry, material, tufts.length);
+    bed.name = "水杉林 · 林下地被";
+    const shade = new T.Color();
+    tufts.forEach(([x, z, s], i) => {
+      dummy.position.set(x, groundY(x, z) - 0.013, z);
+      dummy.scale.set(s, s * (0.84 + 0.24 * random()), s);
+      dummy.rotation.set((random() - 0.5) * 0.13, random() * Math.PI * 2, (random() - 0.5) * 0.13);
+      dummy.updateMatrix();
+      bed.setMatrixAt(i, dummy.matrix);
+      bed.setColorAt(i, shade.setScalar(0.86 + 0.14 * random()));
+    });
+    bed.receiveShadow = true;
+    scene.add(bed);
+  }
+  const available = palms.filter(([x, z, h]) => canPlant(x, z, 1.7 * h / 3.2));
+  if (!available.length) return null;
+  const fan = new T.InstancedMesh(groveFanPalmGeometry(random),
+    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }), available.length);
+  fan.name = "水杉林 · 棕榈";
+  available.forEach(([x, z, height], i) => {
+    const y = groundY(x, z), s = height / 3.2;
+    dummy.position.set(x, y, z);
+    dummy.scale.setScalar(s);
+    dummy.rotation.set(0, random() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    fan.setMatrixAt(i, dummy.matrix);
+    treeTrunks.push({ x, z, r: s * 0.19, crownRadius: s * 1.7,
+      top: y + height + s * 1.2, species: "棕榈" });
+  });
+  fan.castShadow = fan.receiveShadow = true;
+  scene.add(fan);
+  return fan;
+}
+
+</script>
+    <script>
+// Coordinates in metres, with an inset for plant spread at the four edges.
+function insideGrove(x, z, inset = 0) {
+  return Math.abs(x - redwoodGrove.x) <= redwoodGrove.w / 2 - inset &&
+    Math.abs(z - redwoodGrove.z) <= redwoodGrove.d / 2 - inset;
+}
+
+function plantCampusGrove(scene) {
+  const g = redwoodGrove;
+  const bounds = [g.x - g.w / 2, g.z - g.d / 2, g.x + g.w / 2, g.z + g.d / 2];
+  const clearGround = (x, z, margin, roadCutoff = 0.08) => {
+    if (!insideGrove(x, z, margin) || surf(x, z) > roadCutoff) return false;
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      if (surf(x + margin * Math.cos(angle), z + margin * Math.sin(angle)) > roadCutoff) return false;
+    }
+    return true;
+  };
+  const palms = [[1021, 284, 4.2], [1025, 321, 5.1], [1057, 315, 3.3],
+    [1068, 281, 4.8], [1070, 308, 5.4], [1098, 319, 4.1], [1090, 270, 3.8]]
+    .map(([u, v, h]) => [...point(u, v), h]);
+  const sites = [];
+  let seed = 1937183;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+  // Loose rows let clusters overlap overhead while leaving the brick paths open at eye level.
+  const [eyeX, eyeZ] = point(...g.approach), [hallX, hallZ] = point(907, 338);
+  const library = byId.get(142), [doorX, doorZ] = point(...library.approach);
+  for (let row = 0; row < 9; row++) {
+    for (let col = 0; col < 9; col++) {
+      const x = bounds[0] + (col + 0.5 + (random() - 0.5) * 0.63) * g.w / 9;
+      const z = bounds[1] + (row + 0.5 + (random() - 0.5) * 0.63) * g.d / 9;
+      const size = 0.83 + random() * 0.32;
+      if (!clearGround(x, z, 1.05)) continue;
+      if (treeTrunks.some(t => Math.hypot(x - t.x, z - t.z) < 3.5) ||
+          palms.some(([px, pz]) => Math.hypot(x - px, z - pz) < 2.4)) continue;
+      const sightZ = eyeZ + (x - eyeX) * (hallZ - eyeZ) / (hallX - eyeX);
+      if (x < eyeX && Math.abs(z - sightZ) < 1.5) continue;
+      if (Math.hypot(x - doorX, z - doorZ) < 3.2) continue;
+      sites.push([x, z, size]);
+    }
+  }
+  const trunks = plantRedwoods(scene, sites);
+  const palmMesh = plantGroveFloor(scene, bounds, clearGround, palms);
+  if (palmMesh) trunks.push(palmMesh);
+  return trunks;
+}
+
+</script>
+    <script>
 const el = (id) => document.getElementById(id);
 function explore() {
   const scene = new T.Scene(),
@@ -6772,8 +7249,9 @@ function explore() {
   scene.add(landmarks);
   landmarks.traverse(o => { if(o.isMesh) buildings.push(o); });
   dressAuditoriumPaths(scene);
-  const trees = vegetation(scene, sun, camera),
-    flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks),
+  const trees = vegetation(scene, sun, camera);
+  trees.trunks.push(...plantCampusGrove(scene));
+  const flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks),
     blades = grass(scene);
   reflectCampusWindows(renderer,scene,landmarks);
   const gate = byId.get(190),
@@ -6932,6 +7410,11 @@ function explore() {
     if (s.approach) {
       const [x, z] = point(...s.approach);
       if (legal(x, z)) {
+        if (s === redwoodGrove) {
+          const [lookX, lookZ] = point(907, 338);
+          setWalk(x, z, s, { lookX, lookZ, pitch: 0.12 });
+          return;
+        }
         setWalk(x, z, s, { lookZ: s.z + (s.id === 121 ? 3 : 0), pitch: s.id === 154 ? 0.27 : 0.15 });
         return;
       }
@@ -6979,7 +7462,8 @@ function explore() {
     el("readPlace").hidden = !fromMap;
     showIntroduction(!fromMap);
     if (fromMap) placeCard.querySelector("details").open = false;
-    el("typeline").textContent = s.year ? s.year + " · 沪江校舍" : "沪江校园 · 1937";
+    el("typeline").textContent = s === redwoodGrove ? "校园景观 · 现场照片复原" : s.year ? s.year + " · 沪江校舍" : "沪江校园 · 1937";
+    el("landHere").textContent = s === redwoodGrove ? "到林间步行 →" : "到建筑旁步行 →";
     el("placeTitle").textContent = s.name;
     el("placeStory").textContent = s.story;
     const anecdote = el("placeAnecdote");
@@ -7234,6 +7718,7 @@ function explore() {
   });
   function locationName(pos) {
     if (mode === "walk" && viewLabel && Math.hypot(pos.x - viewLabel.x, pos.z - viewLabel.z) < 8) return viewLabel.name;
+    if (insideGrove(pos.x, pos.z)) return redwoodGrove.name + (mode === "drone" ? "上空" : "");
     const nearest = sites.reduce((a, s) =>
       Math.hypot(s.x - pos.x, s.z - pos.z) < Math.hypot(a.x - pos.x, a.z - pos.z) ? s : a,
     );
@@ -7415,7 +7900,8 @@ function explore() {
   };
   for (const id of ["walk", "home", "landHere"]) el(id).addEventListener("click", ambience.unlock);
   quality();
-  gateView();
+  if (location.hash === "#redwood-grove") relocate(redwoodGrove);
+  else gateView();
   let last = performance.now();
   function render(now) {
     requestAnimationFrame(render);

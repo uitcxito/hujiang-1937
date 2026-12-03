@@ -483,6 +483,11 @@ site(
   "1905年，筹办沪江的人选中了黄浦江西岸的滩地。涨潮时这里常被水淹，建校者要先垫高地面，再盖教室和宿舍。",
   "1908年为思晏堂奠基，许多来宾从上海乘轮船抵达，在泥滩上岸。他们登岸时看见的，是芦苇间的砖堆和脚手架。后来校园的红砖楼就从这里一幢幢建了起来。",
 );
+// The square is measured between the two frontage roads, with its east edge at Breaker Hall.
+const redwoodGrove = site(
+  183, "水杉林", 1062, 298, 98, 98, 20, "landmark", "",
+  "思裴堂和老图书馆之间是一片方形林地。沿格致堂或思晏堂旁的小道进林，在高高的水杉树冠下回望，可以从树干之间看到草坪对面的大礼堂。",
+);
 const byId = new Map(sites.map((s) => [s.id, s]));
 for (const [id, ...aliases] of [
   [101, "普济医院", "McLeish Infirmary"],
@@ -499,16 +504,16 @@ for (const [id, ...aliases] of [
   [132, "女生体育馆", "Edmands Hall"],
   [133, "Greenhouse"],
   [141, "科学楼", "格致堂", "Science Hall"],
-  [142, "湛恩纪念图书馆", "Library"],
+  [142, "老图书馆", "湛恩纪念图书馆", "Library"],
   [151, "校园商店", "College Store"],
   [152, "北堂", "North Hall", "North Dormitory"],
-  [153, "Yates Hall"],
+  [153, "思燕堂", "思宴堂", "Yates Hall"],
   [154, "Water Tower"],
   [161, "哈斯克体育馆", "北体育馆", "Haskell Gymnasium"],
   [162, "White Swimming Pool"],
   [163, "East Hall"],
   [164, "Printing Shop"],
-  [166, "Breaker Hall"],
+  [166, "思飞堂", "Breaker Hall"],
   [167, "Evanston Hall"],
   [168, "男生膳厅", "University Dining Hall"],
   [181, "Biological Garden"],
@@ -518,6 +523,7 @@ for (const [id, ...aliases] of [
 for (const [id, u, v] of [
   [121, 825, 379],
   [141, 990, 326],
+  [183, 1077, 297],
   [163, 1009, 111],
   [161, 1052, 230],
   [142, 1101, 337],
@@ -588,7 +594,13 @@ const facadeViews = [
 for (const [id, azimuth, tilt, distance, height] of facadeViews)
   byId.get(id).photoView = { azimuth, tilt, distance, height };
 // Each polyline is a road centreline. Widths are in metres.
+const grovePaths = [
+  [1.75, [[995, 348], [1015, 324], [1031, 311], [1050, 303], [1077, 297], [1098, 283], [1107, 249]]],
+  [1.65, [[1000, 253], [1015, 267], [1027, 285], [1039, 297], [1050, 303]]],
+  [1.65, [[1086, 347], [1087, 328], [1084, 310], [1077, 297]]],
+];
 const paths = [
+  ...grovePaths,
   [
     2.7,
     [
