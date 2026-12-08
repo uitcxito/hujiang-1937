@@ -32,8 +32,14 @@ function groundContact() {
       }
     }
   }
-  const t = new T.CanvasTexture(c);
-  t.flipY = false;
+  const rgba = ctx.getImageData(0,0,c.width,c.height).data;
+  const shade = new Uint8Array(c.width*c.height);
+  for (let i=0;i<shade.length;i++) shade[i] = rgba[i*4];
+  const t = new T.DataTexture(shade,c.width,c.height,T.RedFormat);
+  t.generateMipmaps = true;
+  t.minFilter = T.LinearMipmapLinearFilter;
+  t.magFilter = T.LinearFilter;
+  t.needsUpdate = true;
   t.anisotropy = 8;
   return t;
 }

@@ -1,9 +1,10 @@
 // Housing, gate services and the smaller structures on the period plan.
+const greenhouseGlass = std(0x9baea4, { metalness: 0.1, roughness: 0.27, side: T.DoubleSide });
 function greenhouse(s, g) {
   const { w, d } = s,
     h = 1.83,
     rise = 1.06;
-  const gl = std(0x9baea4, { metalness: 0.1, roughness: 0.27, side: T.DoubleSide });
+  const gl = greenhouseGlass;
   box(g, 0, 0.23, 0, w, 0.46, d, brick);
   for (const side of [-1, 1]) {
     const f = wallFace(g, d, side);

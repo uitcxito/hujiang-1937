@@ -50,12 +50,17 @@ function makeWatercolorMap(selectSite, refresh) {
   }
   zoom.onclick = () => setZoom(!dialog.hasAttribute("data-zoomed"));
   dialog.addEventListener("close", () => setZoom(false));
-  new ResizeObserver(() => { if (dialog.open) refresh(); }).observe(surface);
+  let w = 0, h = 0;
+  new ResizeObserver(([entry]) => {
+    w = entry.contentRect.width; h = entry.contentRect.height;
+    if (dialog.open) refresh();
+  }).observe(surface);
 
   return (position, yaw, mode, route, place) => {
-    const g = mapContext(surface);
+    // showModal() needs the current legend synchronously, before the first resize notification.
+    if (!w || !h) { w = surface.clientWidth; h = surface.clientHeight; }
+    const g = mapContext(surface,w,h);
     if (!g) return;
-    const w = surface.clientWidth, h = surface.clientHeight;
     // Ground-plane projection from the illustration's orthographic camera.
     // World metres at the gate, track and riverbank register both axes to the plate.
     function project({ x, z }) {

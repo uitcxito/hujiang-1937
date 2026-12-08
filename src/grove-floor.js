@@ -131,10 +131,29 @@ function plantGroveFloor(scene, bounds, canPlant, palms) {
   const dummy = new T.Object3D();
   if (tufts.length) {
     const { geometry, material } = groveSedgeGeometry(random);
-    const bed = new T.InstancedMesh(geometry, material, tufts.length);
-    bed.name = "水杉林 · 林下地被";
+    material.onBeforeCompile = shader => {
+      lightPlantCards(shader);
+      shader.vertexShader = "varying float bedCoverage;\n" + shader.vertexShader.replace("#include <begin_vertex>",
+        `#include <begin_vertex>
+         float range=distance(cameraPosition,instanceMatrix[3].xyz);
+         bedCoverage=(1.-smoothstep(65.,75.,range))*(1.-smoothstep(30.,38.,cameraPosition.y));`);
+      shader.fragmentShader = "varying float bedCoverage;\n" + lodNoise + "\n" + shader.fragmentShader.replace(
+        "#include <alphatest_fragment>", "#include <alphatest_fragment>\nif(bedCoverage<1. && lodNoise()>=bedCoverage) discard;");
+    };
+    const cell = (x,z) => Math.min(3,Math.floor(4*(x-minX)/(maxX-minX))) +
+      4*Math.min(3,Math.floor(4*(z-minZ)/(maxZ-minZ)));
+    const counts = Array(16).fill(0);
+    for (const [x,z] of tufts) counts[cell(x,z)]++;
+    const beds = counts.map(count => new T.InstancedMesh(geometry,material,count));
+    for (const bed of beds) {
+      bed.name = "水杉林 · 林下地被";
+      bed.receiveShadow = true;
+      bed.count = 0;
+      scene.add(bed);
+    }
     const shade = new T.Color();
-    tufts.forEach(([x, z, s], i) => {
+    tufts.forEach(([x, z, s]) => {
+      const bed = beds[cell(x,z)], i = bed.count++;
       dummy.position.set(x, groundY(x, z) - 0.013, z);
       dummy.scale.set(s, s * (0.84 + 0.24 * random()), s);
       dummy.rotation.set((random() - 0.5) * 0.13, random() * Math.PI * 2, (random() - 0.5) * 0.13);
@@ -142,8 +161,13 @@ function plantGroveFloor(scene, bounds, canPlant, palms) {
       bed.setMatrixAt(i, dummy.matrix);
       bed.setColorAt(i, shade.setScalar(0.86 + 0.14 * random()));
     });
-    bed.receiveShadow = true;
-    scene.add(bed);
+    for (const bed of beds) bed.computeBoundingSphere();
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = function(renderer,stage,camera) {
+      before.call(this,renderer,stage,camera);
+      const y = camera.position.y;
+      for (const bed of beds) bed.visible = y < 38 && bed.boundingSphere.center.distanceTo(camera.position) < 75+bed.boundingSphere.radius;
+    };
   }
   const available = palms.filter(([x, z, h]) => canPlant(x, z, 1.7 * h / 3.2));
   if (!available.length) return null;

@@ -9,7 +9,8 @@ for (const name of ["auditorium","yates","gate","camphor","zelkova","maple"]) {
   const bytes=fs.readFileSync(path.join(modelDir,name+".glb"));
   if (bytes.toString("ascii",0,4)!=="glTF" || bytes.readUInt32LE(8)!==bytes.length)
     throw new Error("Invalid GLB: "+name);
-  models[name]=gzipSync(bytes,{level:9}).toString("base64");
+  // Smaller deflate blocks compress these mixed geometry and image streams better.
+  models[name]=gzipSync(bytes,{level:9,memLevel:6}).toString("base64");
 }
 fs.writeFileSync(path.join(__dirname,"assets","model-data.js"),
   "// Generated from assets/models by build.cjs.\nconst campusModelBytes = "+JSON.stringify(models)+";\n");

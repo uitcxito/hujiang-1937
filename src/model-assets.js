@@ -6,6 +6,7 @@ const treeSpecies = ["camphor", "zelkova", "maple"];
 async function prepareModels() {
   const loader = new T.GLTFLoader();
   const materials = new Map();
+  const replaced = new Set();
   const models = await Promise.all(
     Object.entries(campusModelBytes).map(async ([name, encoded]) => {
       try {
@@ -22,7 +23,10 @@ async function prepareModels() {
     root.traverse((node) => {
       if (node.isMesh) {
         const m = node.material;
-        if (materials.has(m.name)) node.material = materials.get(m.name);
+        if (materials.has(m.name)) {
+          node.material = materials.get(m.name);
+          if (node.material !== m) replaced.add(m);
+        }
         else {
           materials.set(m.name, m);
           if (m.map) m.map.anisotropy = 8;
@@ -61,6 +65,10 @@ async function prepareModels() {
       }
     });
   }
+  const textures = m => Object.values(m).filter(value => value?.isTexture);
+  const retained = new Set([...materials.values()].flatMap(textures));
+  for (const texture of new Set([...replaced].flatMap(textures))) if (!retained.has(texture)) texture.dispose();
+  for (const m of replaced) m.dispose();
   if (landmarkModels.size !== 3 || arborModels.filter(Boolean).length !== 9)
     throw new Error("校园模型数量不完整");
 }

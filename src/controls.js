@@ -124,5 +124,5 @@ function bindCampusControls(screen, actions) {
     e.preventDefault();
     actions.zoom(Math.exp(e.deltaY * 0.001));
   }, { passive: false });
-  return { axes, reset };
+  return { axes, reset, get dragging() { return fingers.size > 0; } };
 }

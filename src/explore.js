@@ -3,6 +3,12 @@ function explore() {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(61, innerWidth / innerHeight, 0.07, 2500);
   scene.fog = new T.FogExp2(0xc6d6d5, 0.00113);
+  // RG8 stores the most significant two bytes of Three's directional shadow depth.
+  // Keep the standard shadow cameras, bias, PCF tap positions and receiver uniforms.
+  T.ShaderLib.depth.fragmentShader = T.ShaderLib.depth.fragmentShader.replace(
+    "packDepthToRGBA( fragCoordZ );", "vec4(packDepthToRGBA(fragCoordZ).ba,0.,1.);");
+  T.ShaderChunk.shadowmap_pars_fragment = T.ShaderChunk.shadowmap_pars_fragment.replace(
+    "unpackRGBAToDepth( texture2D( depths, uv ) )", "dot(texture2D(depths,uv).rg,vec2(255./65536.,255./256.))");
   const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   el("view").append(renderer.domElement);
   const screen = renderer.domElement;
@@ -18,10 +24,10 @@ function explore() {
       if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) break;
       gl.deleteSync(pendingFrames.shift());
     }
-    return pendingFrames.length >= 2;
+    return pendingFrames.length >= (controls.dragging ? 1 : 2);
   }
   screen.addEventListener("webglcontextlost", () => { pendingFrames.length = 0; });
-  screen.addEventListener("webglcontextrestored", () => quality());
+  screen.addEventListener("webglcontextrestored", () => { installShadowPass(); quality(true); });
   screen.tabIndex = 0;
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -39,9 +45,9 @@ function explore() {
   sun.castShadow = true;
   const shadowRight = new V().crossVectors(sun.up, sunDirection).normalize();
   const shadowUp = new V().crossVectors(sunDirection, shadowRight);
-  const droneShadowFocus = new V();
-  const skyDome = sky(scene, sunDirection);
-  const { soil, river } = terrain(scene);
+  const campusCenter = new V();
+  const skyDome = sky(scene, sunDirection, renderer);
+  const { soilChunks, river } = terrain(scene);
   const shrubPerches = riverGarden(scene);
   const architecture = new T.Group(), landmarks = new T.Group();
   for (const s of sites.filter((s) => s.style !== "landmark"))
@@ -52,7 +58,7 @@ function explore() {
   scene.add(landmarks);
   landmarks.traverse(o => { if(o.isMesh) buildings.push(o); });
   dressAuditoriumPaths(scene);
-  const trees = vegetation(scene, sun, camera);
+  const trees = vegetation(scene, sun, camera, renderer, treeOcclusion(architecture), () => mode === "walk");
   trees.trunks.push(...plantCampusGrove(scene));
   const flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks),
     blades = grass(scene);
@@ -90,7 +96,7 @@ function explore() {
   const walkSpeed = 2.4;
   const fastWalkSpeed = 4.8;
   const legal = makeWalkSpace(obstacles, treeTrunks, 0.32);
-  const drawNearbyMap = makeNearbyMap();
+  const drawNearbyMap = makeNearbyMap(() => { dirty = true; });
   const touch = matchMedia("(any-pointer: coarse)");
   const mapDialog = el("mapDialog");
   const helpDialog = el("helpDialog");
@@ -174,6 +180,7 @@ function explore() {
     release();
     closePanels();
     mode = next;
+    trees.setHighQuality(q === 2 || (q === 1 && mode === "walk"));
     if (next !== "orbit") airborne = next === "drone";
     look = mode === "drone" ? droneLook : walkLook;
     document.body.dataset.mode = mode;
@@ -308,7 +315,7 @@ function explore() {
     if (sceneInputBlocked()) return;
     camera.updateMatrixWorld();
     ray.setFromCamera(new T.Vector2(x, y), camera);
-    const ground = ray.intersectObject(soil, false)[0];
+    const ground = ray.intersectObjects(soilChunks, false)[0];
     const water = ray.intersectObject(river, false)[0];
     const surfaceDistance = Math.min(ground?.distance ?? Infinity, water?.distance ?? Infinity);
     const hit = ray.intersectObjects(buildings, false)[0];
@@ -357,56 +364,154 @@ function explore() {
     }
     setMode("walk");
   }
-  function quality() {
+  // Keep a completed map on the sun while the next local map is drawn in three strips.
+  const wideLight = new T.DirectionalLight(), localLights = [new T.DirectionalLight(),new T.DirectionalLight()];
+  wideLight.shadow.camera.userData.fullCampus = true;
+  let activeLight = null, pendingShadow = null, strip = 0;
+  let depthBuffer = null, depthWidth = 0, depthHeight = 0;
+  // Only packed colour survives a refresh. Attach the same correctly sized
+  // depth buffer while drawing either a local strip or the cached campus map.
+  function withShadowDepth(map, draw) {
+    const previous = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+    renderer.setRenderTarget(map);
+    if (!depthBuffer) depthBuffer = gl.createRenderbuffer();
+    if (depthWidth !== map.width || depthHeight !== map.height) {
+      const binding = gl.getParameter(gl.RENDERBUFFER_BINDING);
+      gl.bindRenderbuffer(gl.RENDERBUFFER,depthBuffer);
+      gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,map.width,map.height);
+      gl.bindRenderbuffer(gl.RENDERBUFFER,binding);
+      depthWidth = map.width;
+      depthHeight = map.height;
+    }
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depthBuffer);
+    renderer.setRenderTarget(previous,face,mip);
+    try { draw(); }
+    finally {
+      renderer.setRenderTarget(map);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,null);
+      renderer.setRenderTarget(previous,face,mip);
+    }
+  }
+  const stripeCamera = new T.OrthographicCamera(), stripeFrustum = new T.Frustum(), stripeMatrix = new T.Matrix4();
+  // The campus occupies only part of the wide orthographic square. Keep its
+  // texel grid and crop empty rows/columns using light-space caster bounds.
+  const casterBounds = new T.Box2(), projected = new T.Vector2(), casterCorner = new V();
+  function includeCaster(box) {
+    if (box.isEmpty()) return;
+    for (const x of [box.min.x,box.max.x]) for (const y of [box.min.y,box.max.y])
+      for (const z of [box.min.z,box.max.z]) {
+        casterCorner.set(x,y,z);
+        casterBounds.expandByPoint(projected.set(casterCorner.dot(shadowRight),casterCorner.dot(shadowUp)));
+      }
+  }
+  scene.updateMatrixWorld(true);
+  scene.traverse(o => {
+    if (!o.isMesh || !o.castShadow || o.geometry.attributes.branchPose || o.name.startsWith("Dawn redwood")) return;
+    includeCaster(new T.Box3().setFromObject(o));
+  });
+  for (const tree of treeTrunks) {
+    const r = tree.crownRadius + 1;
+    includeCaster(new T.Box3(new V(tree.x-r,groundY(tree.x,tree.z)-1,tree.z-r),
+      new V(tree.x+r,tree.top+1,tree.z+r)));
+  }
+  function cropCampusMap(shadow, range, texel) {
+    const lower = value => Math.max(-range, texel*(Math.floor(value/texel)-3));
+    const upper = value => Math.min(range, texel*(Math.ceil(value/texel)+3));
+    const left = lower(casterBounds.min.x), right = upper(casterBounds.max.x);
+    const bottom = lower(casterBounds.min.y), top = upper(casterBounds.max.y);
+    Object.assign(shadow.camera,{left,right,bottom,top});
+    shadow.mapSize.set(Math.round((right-left)/texel),Math.round((top-bottom)/texel));
+  }
+  function bindShadow(light) {
+    sun.shadow = light.shadow;
+    sun.position.copy(light.position);
+    sun.target.position.copy(light.target.position);
+    activeLight = light;
+  }
+  function installShadowPass() {
+    const renderShadows = renderer.shadowMap.render.bind(renderer.shadowMap);
+    renderer.shadowMap.render = function(lights, stage, view) {
+      if (!this.enabled || !(this.autoUpdate || this.needsUpdate) || !sun.shadow.map)
+        return renderShadows(lights, stage, view);
+      if (pendingShadow && view === camera) drawShadowStrip(renderShadows, stage, view);
+      else withShadowDepth(sun.shadow.map, () => renderShadows(lights, stage, view));
+    };
+  }
+  installShadowPass();
+  function drawShadowStrip(renderShadows, stage, view) {
+    const light = pendingShadow, shadow = light.shadow, map = shadow.map, size = shadow.mapSize.x;
+    const x = Math.floor(size*strip/3), end = Math.floor(size*(strip+1)/3);
+    map.scissor.set(x,0,end-x,size);
+    map.scissorTest = true;
+    stripeCamera.copy(shadow.camera);
+    stripeCamera.setViewOffset(size,size,x,0,end-x,size);
+    stripeFrustum.setFromProjectionMatrix(stripeMatrix.multiplyMatrices(stripeCamera.projectionMatrix,stripeCamera.matrixWorldInverse));
+    trees.shadowInstances(light,stripeFrustum);
+    withShadowDepth(map, () => renderShadows([light],stage,view));
+    map.scissorTest = false;
+    if (++strip === 3) { bindShadow(light); pendingShadow = null; }
+  }
+  function quality(restored = false) {
     clearPendingFrames();
     q = Number(el("quality").value);
-    trees.setHighQuality(q === 2);
+    trees.setHighQuality(q === 2 || (q === 1 && mode === "walk"));
     // In high quality the leaf depth pass also masks expensive ground, water and sky pixels.
-    soil.renderOrder = q === 2 ? 2 : 0;
-    river.renderOrder = q === 2 ? 3 : 0;
-    skyDome.renderOrder = q === 2 ? 5 : -100;
+    for (const chunk of soilChunks) chunk.renderOrder = 2;
+    river.renderOrder = 3;
+    skyDome.renderOrder = 10;
     renderer.setPixelRatio(Math.min(devicePixelRatio, [0.8, 1.25, 1.75][q]));
     renderer.setSize(innerWidth, innerHeight);
     const resolution = Math.min([1024, 2048, 3072][q], renderer.capabilities.maxTextureSize);
-    if (sun.shadow.mapSize.x !== resolution) {
-      sun.shadow.mapSize.setScalar(resolution);
-      sun.shadow.map?.dispose();
-      sun.shadow.map = null;
+    if (localLights[0].shadow.mapSize.x !== resolution || restored === true) {
+      for (const light of [wideLight,...localLights]) {
+        light.shadow.map?.dispose();
+        light.shadow.map = null;
+        light.shadow.mapSize.setScalar(resolution);
+      }
+      if (depthBuffer) gl.deleteRenderbuffer(depthBuffer);
+      activeLight = pendingShadow = depthBuffer = null;
+      depthWidth = depthHeight = 0;
     }
     dirty = true;
     shadowRange = 0;
   }
   function setupShadows() {
-    const aerial = mode !== "walk";
     let anchor = player,
-      range = 55;
+      range = 68;
     if (mode === "orbit") {
       anchor = target;
       range = T.MathUtils.clamp(radius * 0.78, 40, 390);
     } else if (mode === "drone") {
       const altitude = drone.y - flightSurface(drone.x, drone.z);
       range = T.MathUtils.clamp(55 + Math.ceil(altitude / 10) * 24, 55, 390);
-      anchor = camera.getWorldDirection(droneShadowFocus).multiplyScalar(range * 0.4).add(drone);
+      anchor = drone;
     }
+    if (range >= 280) { range = 390; anchor = campusCenter; }
     if (
-      Math.abs(range - shadowRange) < 0.1 &&
-      Math.hypot(anchor.x - shadowX, anchor.z - shadowZ) < (aerial ? 4 : 5)
-    )
+      range <= shadowRange && range >= shadowRange * 0.72 &&
+      Math.hypot(anchor.x - shadowX, anchor.z - shadowZ) < 16
+    ) {
+      if (pendingShadow) renderer.shadowMap.needsUpdate = true;
       return;
+    }
+    if (mode === "orbit" && range < 280) range *= 1.12;
+    const nearby = activeLight && shadowRange > 0 && Math.hypot(anchor.x-shadowX,anchor.z-shadowZ)<32;
+    pendingShadow = null;
+    const light = anchor === campusCenter ? wideLight : localLights.find(candidate => candidate !== activeLight);
     shadowRange = range;
     shadowX = anchor.x;
     shadowZ = anchor.z;
-    sun.target.position.set(shadowX, 0, shadowZ);
+    light.target.position.set(shadowX, 0, shadowZ);
     // Keep static edges on the same texels when the shadow camera follows the visitor.
-    const texel = (2 * range) / sun.shadow.mapSize.x;
+    const texel = (2 * range) / localLights[0].shadow.mapSize.x;
     for (const axis of [shadowRight, shadowUp]) {
-      const offset = sun.target.position.dot(axis);
-      sun.target.position.addScaledVector(axis, Math.round(offset / texel) * texel - offset);
+      const offset = light.target.position.dot(axis);
+      light.target.position.addScaledVector(axis, Math.round(offset / texel) * texel - offset);
     }
     // At a shallow sun angle, tall or distant casters can be well upstream of the receiver.
     const depth = (range + 40) / sunDirection.y;
-    sun.position.copy(sun.target.position).addScaledVector(sunDirection, depth);
-    Object.assign(sun.shadow.camera, {
+    light.position.copy(light.target.position).addScaledVector(sunDirection, depth);
+    Object.assign(light.shadow.camera, {
       left: -range,
       right: range,
       top: range,
@@ -414,9 +519,26 @@ function explore() {
       near: 0.5,
       far: 2 * depth,
     });
-    sun.shadow.bias = -0.04 / (2 * depth);
-    sun.shadow.normalBias = Math.max(0.022, texel * 0.35);
-    sun.shadow.camera.updateProjectionMatrix();
+    if (light === wideLight) cropCampusMap(light.shadow,range,texel);
+    light.shadow.bias = -0.04 / (2 * depth);
+    light.shadow.normalBias = Math.max(0.022, texel * 0.35);
+    light.shadow.camera.updateProjectionMatrix();
+    light.updateMatrixWorld();
+    light.target.updateMatrixWorld();
+    light.shadow.updateMatrices(light);
+    if (light === wideLight && light.shadow.map) { bindShadow(light); return; }
+    if (!light.shadow.map) {
+      const {x,y} = light.shadow.mapSize;
+      light.shadow.map = new T.WebGLRenderTarget(x,y,{format:T.RGFormat,depthBuffer:false,
+        minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+    }
+    if (nearby && light !== wideLight) {
+      pendingShadow = light;
+      strip = 0;
+      renderer.shadowMap.needsUpdate = true;
+      return;
+    }
+    bindShadow(light);
     renderer.shadowMap.needsUpdate = true;
   }
   function aim() {
@@ -651,13 +773,19 @@ function explore() {
     pinLayer.append(b);
     return { s, b };
   });
+  const mapCorner = document.querySelector(".map-corner"), pinPosition = new V();
+  let corner;
+  function measureCorner() { corner = mapCorner.getBoundingClientRect(); dirty = true; }
+  new ResizeObserver(measureCorner).observe(mapCorner);
+  new MutationObserver(measureCorner).observe(placeCard,{attributes:true,attributeFilter:["hidden"]});
+  window.addEventListener("resize", measureCorner);
+  measureCorner();
   function updatePins() {
     pinLayer.hidden = mode !== "orbit" || !el("pinToggle").checked;
     if (pinLayer.hidden) return;
-    const corner = document.querySelector(".map-corner").getBoundingClientRect();
     const used = [[corner.left, corner.top, corner.right, corner.bottom]];
     for (const { s, b } of pins) {
-      const v = new V(s.x, s.h + 2.2, s.z).project(camera),
+      const v = pinPosition.set(s.x, s.h + 2.2, s.z).project(camera),
         x = ((v.x + 1) * innerWidth) / 2,
         y = ((1 - v.y) * innerHeight) / 2;
       const w = s.name.length * 11 + 18;
@@ -674,8 +802,7 @@ function explore() {
         );
       if (!b.hidden) {
         used.push(rect);
-        b.style.left = x + "px";
-        b.style.top = y + "px";
+        b.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-100%)`;
       }
     }
   }
@@ -728,11 +855,11 @@ function explore() {
       lastArea = now;
     }
     renderer.render(scene, camera);
-    if (q === 2 && gl.fenceSync) {
+    if (gl.fenceSync) {
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (fence) pendingFrames.push(fence);
     }
-    dirty = false;
+    dirty = !!pendingShadow;
   }
   render(performance.now());
   el("loading").hidden = true;

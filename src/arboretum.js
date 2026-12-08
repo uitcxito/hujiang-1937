@@ -44,51 +44,80 @@ function treeInstances(trees) {
   const matrices = new T.InstancedBufferAttribute(new Float32Array(trees.length * 16), 16).setUsage(T.DynamicDrawUsage);
   const poses = new T.InstancedBufferAttribute(new Float32Array(trees.length * 2), 2).setUsage(T.DynamicDrawUsage);
   const slots = new Int32Array(trees.length).fill(-1);
+  const order = [];
   return {
     matrices, poses, count: 0,
-    select(frustum) {
-      let count = 0, changed = false;
+    select(frustum, eye, accept) {
+      let count = 0, first = Infinity, last = -1;
+      order.length = 0;
       for (let i = 0; i < trees.length; i++) {
         const tree = trees[i];
-        if (!frustum.intersectsSphere(tree.bounds)) continue;
+        if (frustum.intersectsSphere(tree.bounds) && (!accept || accept(tree))) order.push(i);
+      }
+      if (eye) order.sort((a,b) => trees[a].bucket - trees[b].bucket);
+      for (const i of order) {
+        const tree = trees[i];
         if (slots[count] !== i) {
           slots[count] = i;
           tree.transform.toArray(matrices.array, count * 16);
           poses.setXY(count, tree.bendX, tree.bendZ);
-          changed = true;
+          first = Math.min(first,count); last = count;
         }
         count++;
       }
-      if (changed) {
-        matrices.needsUpdate = true;
-        poses.needsUpdate = true;
+      if (last >= first) {
+        for (const attr of [matrices, poses]) {
+          // Merge unconsumed edits when this batch was empty or culled on the previous draw.
+          const pending = attr.updateRanges[0];
+          const start = Math.min(first * attr.itemSize,pending?.start ?? Infinity);
+          const end = Math.max((last+1)*attr.itemSize,pending ? pending.start+pending.count : 0);
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(start,end-start);
+          attr.needsUpdate = true;
+        }
       }
       this.count = count;
     },
   };
 }
 
-function leafPassMaterials(original) {
-  const color = original.clone();
-  color.onBeforeCompile = (shader, renderer) => {
-    original.onBeforeCompile(shader, renderer);
-    shader.vertexShader = "invariant gl_Position;\n" + shader.vertexShader;
+// A vertical rectangle inscribed in a real opaque box covers less than the
+// rendered wall. Four planes through the eye and a fifth behind the wall bound
+// its occluded volume. Reject a crown only if the whole sphere is inside.
+function treeOcclusion(architecture) {
+  const walls = [], nearby = [];
+  architecture.traverse(mesh => {
+    if (mesh.geometry?.type !== "BoxGeometry" || mesh.material.transparent) return;
+    const {width,height,depth} = mesh.geometry.parameters;
+    const alongX = width * mesh.scale.x >= depth * mesh.scale.z;
+    if (height * mesh.scale.y < 4 || Math.max(width*mesh.scale.x,depth*mesh.scale.z) < 6) return;
+    const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([side,up]) =>
+      new V(alongX ? side*width/2 : 0, up*height/2, alongX ? 0 : side*depth/2).applyMatrix4(mesh.matrixWorld));
+    const center = new V().lerpVectors(corners[0],corners[2],.5);
+    walls.push({corners,center,planes:Array.from({length:5},()=>new T.Plane())});
+  });
+  return {
+    update(eye) {
+      nearby.length = 0;
+      for (const {center,corners,planes} of walls) {
+        if (center.distanceToSquared(eye)>120*120) continue;
+        planes[4].setFromCoplanarPoints(corners[0],corners[1],corners[2]);
+        const distance = planes[4].distanceToPoint(eye);
+        if (Math.abs(distance)<.01) continue;
+        if (distance>0) planes[4].negate();
+        for (let i=0;i<4;i++) {
+          const edge=planes[i].setFromCoplanarPoints(eye,corners[i],corners[(i+1)%4]);
+          if (edge.distanceToPoint(center)<0) edge.negate();
+        }
+        nearby.push(planes);
+      }
+    },
+    hides(sphere) {
+      return nearby.some(planes => planes.every(p => p.distanceToPoint(sphere.center) > sphere.radius));
+    },
   };
-  const depth = original.clone();
-  depth.colorWrite = false;
-  depth.onBeforeCompile = (shader, renderer) => {
-    // Identical positions and alpha coverage in both passes, including at MSAA edges.
-    color.onBeforeCompile(shader, renderer);
-    const coverage = "#include <alphahash_fragment>";
-    const end = shader.fragmentShader.indexOf(coverage);
-    if (end < 0) throw Error("Leaf alpha coverage shader chunk is missing");
-    shader.fragmentShader = shader.fragmentShader.slice(0, end + coverage.length) +
-      "\n  gl_FragColor = vec4(0.);\n}";
-  };
-  return { color, depth };
 }
-
-function vegetation(scene, sun, mainCamera) {
+function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
   const stands = arborModels.map(() => []);
   const dummy = new T.Object3D();
   const walkable = makeWalkSpace(obstacles, [], 0.38);
@@ -125,93 +154,131 @@ function vegetation(scene, sun, mainCamera) {
     });
   }
 
-  const trunks = [], batches = [], depthMaterials = new Map();
-  const leafMaterials = new Map(), leafPasses = [];
+  const trunks = [], batches = [], leafPasses = [];
   for (const [index, trees] of stands.entries()) {
-    const form = arborModels[index];
-    const main = treeInstances(trees), shadow = treeInstances(trees), meshes = [];
-    const batchBounds = new T.Sphere();
+    const form = arborModels[index], batchBounds = new T.Sphere();
     for (const tree of trees) batchBounds.union(tree.bounds);
-    // Picking uses the full original wood population, independently of the last camera or cube face.
     const pick = new T.InstancedMesh(form.wood.geometry, form.wood.material, trees.length);
-    trees.forEach((tree, i) => pick.setMatrixAt(i, tree.transform));
+    trees.forEach((tree,i) => pick.setMatrixAt(i,tree.transform));
     pick.boundingSphere = batchBounds;
     trunks.push(pick);
-    for (const part of [form.wood, form.leaves]) {
-      const geometry = new T.BufferGeometry();
-      geometry.setIndex(part.geometry.index);
-      Object.assign(geometry.attributes, part.geometry.attributes);
-      geometry.setAttribute("branchPose", main.poses);
-      geometry.setAttribute("treeShadowMatrix", shadow.matrices);
-      geometry.setAttribute("treeShadowPose", shadow.poses);
-      const mat = part.material;
-      if (!depthMaterials.has(mat)) {
-        const depth = new T.MeshDepthMaterial({
-          depthPacking: T.RGBADepthPacking, map: mat.alphaTest ? mat.map : null,
-          alphaTest: mat.alphaTest, alphaHash: mat.alphaHash, side: mat.side,
-        });
-        if (depth.alphaHash) depth.extensions = { derivatives: true };
-        depth.onBeforeCompile = (shader) => {
-          individualBranches(shader);
-          shader.vertexShader = "attribute mat4 treeShadowMatrix;\n#define instanceMatrix treeShadowMatrix\n#define branchPose treeShadowPose\n" + shader.vertexShader;
-        };
-        depthMaterials.set(mat, depth);
+    const tiers = [
+      [form.wood,form.leaves],
+      [treeSimplification(form.wood,false),treeSimplification(form.leaves,true)],
+      [treeImpostor(renderer,form)],
+    ];
+    for (const [tier, parts] of tiers.entries()) {
+      const main = treeInstances(trees), shadow = tier < 2 ? treeInstances(trees) : null, meshes = [];
+      for (const [n,part] of parts.entries()) {
+        const geo = new T.BufferGeometry();
+        geo.setIndex(part.geometry.index);
+        Object.assign(geo.attributes,part.geometry.attributes);
+        geo.setAttribute("branchPose",main.poses);
+        const original = part.material;
+        function material(pass) {
+          const mat = original.clone();
+          mat.customProgramCacheKey = () => "tree-"+tier+"-"+pass+"-"+n;
+          mat.onBeforeCompile = shader => {
+            original.onBeforeCompile(shader,renderer);
+            shader.vertexShader = "invariant gl_Position;\n"+shader.vertexShader;
+            if (tier < 2 && pass !== "color") treeTransition(shader,tier);
+            if (pass === "color") {
+              for (const chunk of ["alphatest_fragment","alphahash_fragment"])
+                shader.fragmentShader = shader.fragmentShader.replace("#include <"+chunk+">","");
+            }
+            if (pass === "coverage") {
+              const end = "#include <alphahash_fragment>";
+              shader.fragmentShader = shader.fragmentShader.split(end)[0]+end+"\ngl_FragColor=vec4(0.);}";
+            }
+          };
+          return mat;
+        }
+        const single = tier === 2 ? original : material("single");
+        const mesh = new T.InstancedMesh(geo,single,trees.length);
+        mesh.name = tier === 2 ? "Tree impostor" : (n ? "Tree foliage" : "Tree wood")+(tier ? " mid" : "");
+        mesh.boundingSphere = batchBounds;
+        mesh.frustumCulled = false;
+        mesh.instanceMatrix = main.matrices;
+        mesh.receiveShadow = true;
+        if (shadow) {
+          geo.setAttribute("treeShadowMatrix",shadow.matrices);
+          geo.setAttribute("treeShadowPose",shadow.poses);
+          mesh.castShadow = true;
+          const depth = new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking, map:original.map,
+            alphaTest:original.alphaTest,alphaHash:original.alphaHash,side:original.side});
+          depth.onBeforeCompile = shader => {
+            individualBranches(shader);
+            shader.vertexShader = "attribute mat4 treeShadowMatrix;\n#define instanceMatrix treeShadowMatrix\n#define branchPose treeShadowPose\n"+shader.vertexShader;
+          };
+          mesh.customDepthMaterial = depth;
+          mesh.onBeforeShadow = () => {
+            mesh.count = shadow.count;
+            depth.alphaTest = original.alphaTest;
+          };
+          mesh.onAfterShadow = () => { mesh.count = main.count; };
+        }
+        meshes.push(mesh);
+        scene.add(mesh);
+        if (n === 1) {
+          const color = material("color"), depth = material("coverage");
+          color.alphaHash = false;
+          color.alphaTest = 0;
+          color.depthFunc = T.EqualDepth;
+          color.depthWrite = depth.colorWrite = false;
+          const coverage = new T.InstancedMesh(geo,depth,trees.length);
+          coverage.name = "Leaf coverage prepass"+(tier ? " mid" : "");
+          coverage.instanceMatrix = main.matrices;
+          coverage.frustumCulled = coverage.visible = false;
+          coverage.renderOrder = 1;
+          scene.add(coverage);
+          meshes.push(coverage);
+          leafPasses.push({mesh,coverage,color,single});
+        }
       }
-      const mesh = new T.InstancedMesh(geometry, mat, trees.length);
-      mesh.name = part === form.wood ? "Tree wood" : "Tree foliage";
-      mesh.boundingSphere = batchBounds;
-      mesh.frustumCulled = false; // Per-instance culling is done for each camera before the uploads.
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.customDepthMaterial = depthMaterials.get(mat);
-      mesh.instanceMatrix = main.matrices;
-      mesh.onBeforeShadow = () => { mesh.count = shadow.count; };
-      mesh.onAfterShadow = () => { mesh.count = main.count; };
-      scene.add(mesh);
-      meshes.push(mesh);
-      if (part === form.leaves) {
-        if (!leafMaterials.has(mat)) leafMaterials.set(mat, leafPassMaterials(mat));
-        const { color, depth } = leafMaterials.get(mat);
-        const coverage = new T.InstancedMesh(geometry, depth, trees.length);
-        coverage.name = "Leaf coverage prepass";
-        coverage.instanceMatrix = main.matrices;
-        coverage.boundingSphere = batchBounds;
-        coverage.frustumCulled = false;
-        coverage.receiveShadow = true;
-        coverage.visible = false;
-        coverage.renderOrder = 1;
-        scene.add(coverage);
-        meshes.push(coverage);
-        leafPasses.push({ coverage, mesh, color, original: mat });
-      }
+      batches.push({tier,main,shadow,meshes});
     }
-    batches.push({ main, shadow, meshes });
   }
-
+  function shadowInstances(light, frustum) {
+    const local = !light.shadow.camera.userData.fullCampus;
+    const origin = light.target.position;
+    for (const {tier,shadow} of batches) if (shadow) shadow.select(frustum || light.shadow.getFrustum(), null, tree => {
+      const close = local && Math.hypot(tree.bounds.center.x-origin.x, tree.bounds.center.z-origin.z) < 48;
+      return tier === (close ? 0 : 1);
+    });
+  }
+  const worldEye = new V(), previousEye = new V(Infinity,Infinity,Infinity);
+  let wasWalking = false;
   const frustum = new T.Frustum(), viewProjection = new T.Matrix4();
-  let highQuality = false, previousPass = "reflection";
+  let highQuality = false;
   // Three calls this before collecting the render list, including once per reflection cube face.
   scene.onBeforeRender = (renderer, _scene, camera) => {
     const pass = camera !== mainCamera ? "reflection" : highQuality ? "prepass" : "single";
-    if (pass !== previousPass) {
-      const usePrepass = pass === "prepass";
-      for (const { coverage, mesh, color, original } of leafPasses) {
-        coverage.visible = usePrepass;
-        color.depthFunc = usePrepass ? T.EqualDepth : original.depthFunc;
-        color.depthWrite = usePrepass ? false : original.depthWrite;
-        mesh.material = pass === "reflection" ? original : color;
-        mesh.renderOrder = usePrepass ? 4 : 0;
-      }
-      previousPass = pass;
+    const usePrepass = pass === "prepass";
+    for (const {coverage,mesh,color,single} of leafPasses) {
+      coverage.visible = usePrepass;
+      mesh.material = usePrepass ? color : single;
+      mesh.renderOrder = usePrepass ? 4 : 0;
     }
     frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const updateShadow = renderer.shadowMap.enabled && (renderer.shadowMap.autoUpdate || renderer.shadowMap.needsUpdate)
       && sun.castShadow && (sun.shadow.autoUpdate || sun.shadow.needsUpdate);
-    if (updateShadow) sun.shadow.updateMatrices(sun);
-    for (const { main, shadow, meshes } of batches) {
-      main.select(frustum);
-      if (updateShadow) shadow.select(sun.shadow.getFrustum());
+    if (updateShadow) { sun.shadow.updateMatrices(sun); shadowInstances(sun); }
+    const eye = camera.getWorldPosition(worldEye), hide = camera === mainCamera && walking?.() && eye.y < 6;
+    const moved = !previousEye.equals(eye) || hide !== wasWalking;
+    if (moved && hide) occluders.update(eye);
+    if (moved) for (const trees of stands) for (const tree of trees) {
+      const m = tree.transform.elements;
+      tree.range = Math.hypot(m[12]-eye.x,m[13]-eye.y,m[14]-eye.z);
+      tree.bucket = Math.floor(tree.range / 16);
+      tree.hidden = hide && tree.range > 42 && occluders.hides(tree.bounds);
+    }
+    previousEye.copy(eye);
+    wasWalking = hide;
+    for (const { tier, main, meshes } of batches) {
+      main.select(frustum,eye,tree => !tree.hidden && (tier === 0 ? tree.range < 54 :
+        tier === 1 ? tree.range > 42 && tree.range < 125 : tree.range > 105));
       for (const mesh of meshes) mesh.count = main.count;
     }
   };
-  return { trunks, setHighQuality(value) { highQuality = value; } };
+  return { trunks, shadowInstances, setHighQuality(value) { highQuality = value; } };
 }

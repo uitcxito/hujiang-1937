@@ -115,16 +115,12 @@ function grass(scene) {
 function riverGarden(scene) {
   const shrubPerches = [];
   const root = new T.Group(),
-    soil = std(0x66583f),
-    stems = [],
-    leaves = [],
-    reedColour = [],
-    leafColour = [];
+    soil = std(0x66583f), cells = new Map();
   const pt = (p, x, y, z) => p.push(x, y, z);
   function cluster(x, z, size, reed) {
-    const y = groundY(x, z) - 0.035,
-      positions = reed ? stems : leaves,
-      colours = reed ? reedColour : leafColour;
+    const key = [Math.floor(x/65),Math.floor(z/65)].join("/");
+    if (!cells.has(key)) cells.set(key, { positions: [], colours: [] });
+    const {positions,colours} = cells.get(key), y = groundY(x,z)-.035;
     for (let i = 0; i < (reed ? 11 : 19); i++) {
       const a = rand() * 6.28,
         r = between(0.03, 0.37) * size,
@@ -196,15 +192,13 @@ function riverGarden(scene) {
       cluster(x + between(-1.5, 1.5), z + between(-1, 1), between(0.35, 0.75), false);
   }
   bake(root, scene);
-  for (const [p, c] of [
-    [stems, reedColour],
-    [leaves, leafColour],
-  ]) {
+  const plantMaterial = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  for (const {positions:p,colours:c} of cells.values()) {
     const g = new T.BufferGeometry();
     g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
     g.setAttribute("color", new T.Float32BufferAttribute(c, 3));
     g.computeVertexNormals();
-    const o = mesh(scene, g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }));
+    const o = mesh(scene, g, plantMaterial);
     o.receiveShadow = true;
   }
   return shrubPerches;

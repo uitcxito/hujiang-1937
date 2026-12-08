@@ -185,12 +185,73 @@ function plantRedwoods(scene, sites) {
       treeTrunks.push({ x, z, r: 0.41 * width, crownRadius: radius * width,
         top: dummy.position.y + top * height, species: "metasequoia", form });
     });
-    for (const mesh of [woodMesh, leafMesh]) {
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
+    const pick = new T.InstancedMesh(branches,bark,plants.length);
+    pick.instanceMatrix.copy(woodMesh.instanceMatrix);
+    pickables.push(pick);
+    const fullColor = leafMesh.instanceColor.clone(), bounds = plants.map((plant,i) => {
+      const matrix = new T.Matrix4();
+      pick.getMatrixAt(i,matrix);
+      return new T.Sphere(new V(0,top/2,0),Math.hypot(radius,top/2)).applyMatrix4(matrix);
+    });
+    const distant = new T.InstancedMesh(treeSimplification({geometry:foliage,material:leaves},true).geometry,
+      leaves.clone(),plants.length);
+    distant.name = "Dawn redwood distant sprays";
+    for (const [mesh,far] of [[leafMesh,false],[distant,true]]) {
+      mesh.material = leaves.clone();
+      mesh.material.customProgramCacheKey = () => "redwood-"+far;
+      mesh.material.onBeforeCompile = shader => {
+        lightPlantCards(shader);
+        treeTransition(shader,far ? 2 : 0,105,125);
+      };
+    }
+    const standsByMesh = [woodMesh,leafMesh,distant].map(mesh => ({ mesh, slots:new Int32Array(plants.length).fill(-1) }));
+    for (const {mesh} of standsByMesh) {
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      if (mesh !== distant) {
+        mesh.geometry.setAttribute("redwoodShadowMatrix",pick.instanceMatrix);
+        mesh.customDepthMaterial = new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+        mesh.customDepthMaterial.onBeforeCompile = shader => {
+          shader.vertexShader="attribute mat4 redwoodShadowMatrix;\n#define instanceMatrix redwoodShadowMatrix\n"+shader.vertexShader;
+        };
+        mesh.castShadow = true;
+        let count = 0;
+        mesh.onBeforeShadow = () => { count = mesh.count; mesh.count = plants.length; };
+        mesh.onAfterShadow = () => { mesh.count = count; };
+      }
       scene.add(mesh);
     }
-    pickables.push(woodMesh);
+    const frustum = new T.Frustum(), vp = new T.Matrix4(), eye = new V();
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = function(renderer,stage,camera) {
+      before.call(this,renderer,stage,camera);
+      frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      camera.getWorldPosition(eye);
+      for (const {mesh,slots} of standsByMesh) {
+        let count = 0, first = Infinity, last = -1;
+        for (const [i,bound] of bounds.entries()) {
+          if (!frustum.intersectsSphere(bound)) continue;
+          pick.getMatrixAt(i,dummy.matrix);
+          dummy.position.setFromMatrixPosition(dummy.matrix);
+          const range = dummy.position.distanceTo(eye);
+          if ((mesh===distant && range<=105) || (mesh===leafMesh && range>=125)) continue;
+          if (slots[count] !== i) {
+            mesh.setMatrixAt(count,dummy.matrix);
+            if (mesh!==woodMesh) mesh.setColorAt(count,tint.fromBufferAttribute(fullColor,i));
+            slots[count] = i;
+            first = Math.min(first,count);
+            last = count;
+          }
+          count++;
+        }
+        mesh.count = count;
+        for (const attr of [mesh.instanceMatrix,mesh.instanceColor]) if (attr && last>=first) {
+          attr.addUpdateRange(first*attr.itemSize,(last-first+1)*attr.itemSize);
+          attr.needsUpdate = true;
+        }
+      }
+    };
   });
   return pickables;
 }

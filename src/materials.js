@@ -1,6 +1,7 @@
 const T = THREE,
   V = T.Vector3;
-let rng = 193705;
+// Seed after the retired brick-texture generator; later procedural assets keep their original variation.
+let rng = 1888782873;
 function rand() {
   rng = (Math.imul(1664525, rng) + 1013904223) >>> 0;
   return rng / 4294967296;
@@ -32,38 +33,6 @@ function grain(ctx, amount) {
   }
   ctx.putImageData(im, 0, 0);
 }
-function masonry() {
-  const c = canvas(768, 512),
-    b = canvas(768, 512),
-    g = c.getContext("2d"),
-    h = b.getContext("2d");
-  g.fillStyle = "#93877b";
-  g.fillRect(0, 0, c.width, c.height);
-  h.fillStyle = "#505050";
-  h.fillRect(0, 0, b.width, b.height);
-  for (let row = 0; row < 16; row++)
-    for (let col = -1; col < 8; col++) {
-      const x = col * 96 + (row % 2) * 48,
-        y = row * 32;
-      const light = between(34, 46),
-        hue = between(7, 17);
-      g.fillStyle = "hsl(" + hue + " 34% " + light + "%)";
-      g.beginPath();
-      g.roundRect(x + 1.4, y + 1.8, 93.5, 29.2, between(1, 3));
-      g.fill();
-      h.fillStyle = "rgb(197 197 197)";
-      h.beginPath();
-      h.roundRect(x + 1.4, y + 1.8, 93.5, 29.2, 2);
-      h.fill();
-      for (let i = 0; i < 65; i++) {
-        g.fillStyle = i % 2 ? "#331b1515" : "#f8c7a01c";
-        g.fillRect(x + between(2, 91), y + between(2, 29), between(0.7, 7), between(0.3, 1.8));
-      }
-    }
-  grain(g, 18);
-  grain(h, 10);
-  return std(0xffffff, { map: texture(c), bumpMap: texture(b, false), bumpScale: 0.021 });
-}
 function roofMaterial() {
   const c = canvas(512),
     g = c.getContext("2d");
@@ -92,7 +61,7 @@ function roofMaterial() {
   const t = texture(c);
   return std(0xffffff, { map: t, bumpMap: t, bumpScale: 0.032, side: T.DoubleSide });
 }
-const brick = masonry(),
+const brick = std(0xffffff),
   roof = roofMaterial(),
   stone = std(0xcbc1af),
   darkStone = std(0x958e80),
@@ -161,13 +130,16 @@ function rod(g, a, b, r1, r2, mat, segments = 7) {
 function bake(root, dest, splitByCell = true) {
   root.updateMatrixWorld(true);
   const batches = new Map();
+  const solids = new Set([stone, darkStone, wood, frame, iron]);
+  const painted = std(0xffffff, { vertexColors: true });
   root.traverse((o) => {
     if (!o.isMesh) return;
     const center = new V().setFromMatrixPosition(o.matrixWorld);
+    const mat = solids.has(o.material) ? painted : o.material;
     const key = splitByCell
-      ? [Math.floor(center.x / 65), Math.floor(center.z / 65), o.material.uuid].join("/")
-      : o.material.uuid;
-    if (!batches.has(key)) batches.set(key, { mat: o.material, p: [], n: [], uv: [], ids: [] });
+      ? [Math.floor(center.x / 65), Math.floor(center.z / 65), mat.uuid].join("/")
+      : mat.uuid;
+    if (!batches.has(key)) batches.set(key, { mat, p: [], n: [], uv: [], ids: [], indices: [], colors: [] });
     const out = batches.get(key);
     let ancestor = o;
     while (ancestor && !ancestor.userData.site) ancestor = ancestor.parent;
@@ -179,8 +151,10 @@ function bake(root, dest, splitByCell = true) {
       uv = geo.attributes.uv,
       v = new V(),
       normal = new T.Matrix3().getNormalMatrix(o.matrixWorld);
-    for (let i = 0; i < (idx ? idx.count : pos.count); i++) {
-      const k = idx ? idx.getX(i) : i;
+    const offset = out.p.length / 3;
+    for (let i = 0; i < (idx?.count ?? pos.count); i++) out.indices.push(offset + (idx ? idx.getX(i) : i));
+    for (let k = 0; k < pos.count; k++) {
+      if (mat === painted) o.material.color.toArray(out.colors, out.colors.length);
       if (id) out.ids.push(id);
       v.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld);
       out.p.push(v.x, v.y, v.z);
@@ -193,10 +167,12 @@ function bake(root, dest, splitByCell = true) {
     const g = new T.BufferGeometry();
     for (const [name, arr, size] of [
       ["position", v.p, 3],
-      ["normal", v.n, 3],
       ["uv", v.uv, 2],
     ])
       g.setAttribute(name, new T.Float32BufferAttribute(arr, size));
+    g.setAttribute("normal", new T.Int16BufferAttribute(v.n.map(n => Math.round(n * 32767)), 3, true));
+    g.setIndex(v.indices);
+    if (v.colors.length) g.setAttribute("color", new T.Float32BufferAttribute(v.colors, 3));
     if (v.ids.length) g.setAttribute("siteId", new T.Uint16BufferAttribute(v.ids, 1));
     const o = mesh(dest, g, v.mat);
     o.castShadow = o.receiveShadow = true;

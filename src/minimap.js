@@ -1,5 +1,4 @@
-function mapContext(surface) {
-  const w = surface.clientWidth, h = surface.clientHeight;
+function mapContext(surface, w = surface.clientWidth, h = surface.clientHeight) {
   if (!w || !h) return null;
   const dpr = Math.min(window.devicePixelRatio, 2);
   const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
@@ -72,7 +71,7 @@ function drawMapPosition(g, x, y, angle, r) {
   g.restore();
 }
 
-function makeNearbyMap() {
+function makeNearbyMap(invalidate) {
   const base = canvas(mapWidth, mapHeight), ink = base.getContext("2d");
   function outline(points) {
     ink.beginPath();
@@ -116,10 +115,21 @@ function makeNearbyMap() {
     ink.restore();
   }
   const nearby = el("nearbyMap");
+  let w = nearby.clientWidth, h = nearby.clientHeight, previous, lastRoute;
+  new ResizeObserver(([entry]) => {
+    w = entry.contentRect.width;
+    h = entry.contentRect.height;
+    invalidate();
+  }).observe(nearby);
   return (position, yaw, mode, route) => {
-    const g = mapContext(nearby);
+    const key = [w, h, devicePixelRatio, mode, Math.round(position.x * 10), Math.round(position.z * 10),
+      mode === "orbit" ? 0 : Math.round(yaw * 300), route.length].join("/");
+    if (key === previous && route === lastRoute) return;
+    previous = key;
+    lastRoute = route;
+    const g = mapContext(nearby, w, h);
     if (!g) return;
-    const w = nearby.clientWidth, h = nearby.clientHeight, scale = w / 255;
+    const scale = w / 255;
     const u = position.x / SCALE + 780, v = position.z / SCALE + 370;
     g.fillStyle = "#eae0cd";
     g.fillRect(0, 0, w, h);

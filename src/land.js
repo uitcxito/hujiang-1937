@@ -147,7 +147,7 @@ function terrain(scene) {
   const contact = groundContact();
   const grovePaving = grovePavingTexture();
   const noise =
-    "float hash2(vec2 p){return fract(sin(dot(mod(p,173.0),vec2(41.37,73.17)))*4127.12);} float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);}";
+    "float hash2(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);} float noise2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);}";
   m.onBeforeCompile = (sh) => {
     sh.uniforms.roadMask = { value: mask };
     sh.uniforms.groundContact = { value: contact };
@@ -169,18 +169,22 @@ function terrain(scene) {
         `#include <color_fragment>
  vec2 p=terrainXZ;vec2 uv=(p/${SCALE}+vec2(780.,370.))/vec2(1600.,800.);vec3 mask=texture2D(roadMask,uv).rgb*step(0.,uv.x)*step(0.,uv.y)*step(uv.x,1.)*step(uv.y,1.);
  float grassMix=noise2(p*.13)*.54+noise2(p*.59)*.26+noise2(p*.032)*.2;
- float closeDetail=1.-smoothstep(.1,.8,length(fwidth(p)));float gravel=noise2(p*24.)-.5,blade=noise2(p*vec2(38.,18.))-.5;
+ float closeDetail=1.-smoothstep(.1,.8,length(fwidth(p)));float gravel=0.,blade=0.;if(closeDetail>.001){gravel=noise2(p*24.)-.5;blade=noise2(p*vec2(38.,18.))-.5;}
  vec3 meadow=mix(vec3(.057,.106,.033),vec3(.211,.266,.09),grassMix)+closeDetail*blade*.065;
  vec3 path=mix(vec3(.30,.252,.183),vec3(.51,.455,.35),grassMix)+closeDetail*gravel*.14;
- vec3 dust=texture2D(soilPhoto,p*.52).rgb, turf=texture2D(grassPhoto,p*.66).rgb;
+ vec3 turf=texture2D(grassPhoto,p*.66).rgb;
  meadow*=clamp(.64+dot(turf,vec3(.28,.58,.14))*5.5,.52,1.46);
- path=mix(path,dust*vec3(1.38,1.45,1.39)+vec3(.070,.065,.050),.77);
- vec3 pavers=texture2D(grovePaving,p/1.76).rgb*(.89+.20*grassMix);
- path=mix(path,pavers,smoothstep(.24,.78,mask.b));
+
  float shelter=1.-texture2D(groundContact,clamp(uv,0.,1.)).r;
  float shoulder=1.-abs(mask.r*2.-1.);
  float breakup=noise2(p*3.1)*.55+noise2(p*.76)*.45;
  float road=smoothstep(.035,.92,mask.r+(breakup-.5)*(.21+shoulder*.42));
+ vec2 dx=dFdx(p), dy=dFdy(p);
+ if(road>.001){
+   vec3 dust=textureGrad(soilPhoto,p*.52,dx*.52,dy*.52).rgb;
+   path=mix(path,dust*vec3(1.38,1.45,1.39)+vec3(.070,.065,.050),.77);
+   if(mask.b>.01) path=mix(path,textureGrad(grovePaving,p/1.76,dx/1.76,dy/1.76).rgb*(.89+.20*grassMix),smoothstep(.24,.78,mask.b));
+ }
  vec3 leafEarth=mix(vec3(.12,.085,.044),vec3(.24,.181,.096),breakup);
  meadow=mix(meadow,leafEarth,smoothstep(.08,.70,shelter)*.78);
  vec2 groveEdge=vec2(${redwoodGrove.w / 2},${redwoodGrove.d / 2})-abs(p-vec2(${redwoodGrove.x},${redwoodGrove.z}));
@@ -204,8 +208,20 @@ function terrain(scene) {
     pos.setXYZ(i, x, groundY(x, z), z);
   }
   geo.computeVertexNormals();
-  const soil = mesh(scene, geo, m);
-  soil.receiveShadow = true;
+  const soilChunks = [];
+  for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
+    const x0 = Math.floor(col * 266 / 4), z0 = Math.floor(row * 226 / 4);
+    const nx = Math.floor((col + 1) * 266 / 4) - x0, nz = Math.floor((row + 1) * 226 / 4) - z0;
+    const tile = new T.PlaneGeometry(1, 1, nx, nz);
+    for (let z = 0; z <= nz; z++) for (let x = 0; x <= nx; x++) {
+      const src = (z0 + z) * 267 + x0 + x, dst = z * (nx + 1) + x;
+      for (const attr of ["position", "normal"]) tile.attributes[attr].copyAt(dst, geo.attributes[attr], src);
+    }
+    const chunk = mesh(scene, tile, m);
+    chunk.receiveShadow = true;
+    soilChunks.push(chunk);
+  }
+  geo.dispose();
   // River occupies the part beyond the sloping bank where the ground falls below its level.
   const waterMat = std(0x708986, { roughness: 0.21, metalness: 0.04 });
   waterMat.onBeforeCompile = (sh) => {
@@ -238,11 +254,15 @@ function terrain(scene) {
   };
   const water = new T.PlaneGeometry(7200, 7200);
   water.rotateX(-Math.PI / 2);
+  for (const i of [0, 2]) {
+    const z = water.attributes.position.getZ(i);
+    water.attributes.position.setX(i, Math.max(-3600, (riverU(z / SCALE + 370) - 780) * SCALE - 40));
+  }
   const river = mesh(scene, water, waterMat, 0, riverLevel, 0);
   river.receiveShadow = true;
-  return { soil, river };
+  return { soilChunks, river };
 }
-function sky(scene, sunDirection) {
+function sky(scene, sunDirection, renderer) {
   const mat = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
@@ -272,15 +292,35 @@ function sky(scene, sunDirection) {
         float transmission = 1.0 - 0.82 * cloud;
         float halo = 0.36 * sunward + 0.60 * exp(-16.0 * separation);
         col = mix(col, vec3(1.0, 0.88, 0.66), halo * transmission);
+        gl_FragColor = vec4(col,transmission);
+      }`,
+  });
+  const dome = mesh(scene, new T.SphereGeometry(1, 48, 24), mat);
+  dome.frustumCulled = false;
+  const backdrop = new T.Scene();
+  backdrop.add(dome);
+  const target = new T.WebGLCubeRenderTarget(512, { depthBuffer: false });
+  const probe = new T.CubeCamera(.1, 10, target);
+  probe.update(renderer, backdrop);
+  const visible = new T.Mesh(dome.geometry, new T.ShaderMaterial({
+    side: T.BackSide, depthWrite: false, depthFunc: T.LessEqualDepth,
+    uniforms: {skyMap: {value:target.texture}, sunDirection:{value:sunDirection}},
+    vertexShader: mat.vertexShader,
+    fragmentShader: `varying vec3 dir; uniform vec3 sunDirection; uniform samplerCube skyMap;
+      void main(){
+        vec3 d=normalize(dir); vec4 sky=textureCube(skyMap,d);
+        vec3 col=sky.rgb; float transmission=sky.a; float separation=length(d-sunDirection);
         // The solar disc subtends about half a degree. Filter its edge at screen resolution.
         float aa = max(0.0003, 0.5 * fwidth(separation));
         float disc = 1.0 - smoothstep(0.00465 - aa, 0.00465 + aa, separation);
         float core = mix(0.70 * exp(-58.0 * separation), 1.0, disc);
         gl_FragColor = vec4(mix(col, vec3(1.0, 0.992, 0.94), core * transmission), 1.0);
+
       }`,
-  });
-  const dome = mesh(scene, new T.SphereGeometry(1, 48, 24), mat);
-  dome.frustumCulled = false;
-  dome.renderOrder = -100;
-  return dome;
+  }));
+  renderer.domElement.addEventListener("webglcontextrestored", () => probe.update(renderer,backdrop));
+  visible.frustumCulled = false;
+  visible.renderOrder = 10;
+  scene.add(visible);
+  return visible;
 }
