@@ -3098,6 +3098,16 @@ function individualBranches(shader) {
       );
 }
 
+function markInstanceRange(attr, first, last) {
+  // Merge unconsumed edits when this batch was empty or culled on the previous draw.
+  const pending = attr.updateRanges[0];
+  const start = Math.min(first * attr.itemSize,pending?.start ?? Infinity);
+  const end = Math.max((last+1)*attr.itemSize,pending ? pending.start+pending.count : 0);
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(start,end-start);
+  attr.needsUpdate = true;
+}
+
 // A pass owns its compacted instance attributes. Keep existing slots when the visible order is stable.
 function treeInstances(trees) {
   const matrices = new T.InstancedBufferAttribute(new Float32Array(trees.length * 16), 16).setUsage(T.DynamicDrawUsage);
@@ -3126,13 +3136,7 @@ function treeInstances(trees) {
       }
       if (last >= first) {
         for (const attr of [matrices, poses]) {
-          // Merge unconsumed edits when this batch was empty or culled on the previous draw.
-          const pending = attr.updateRanges[0];
-          const start = Math.min(first * attr.itemSize,pending?.start ?? Infinity);
-          const end = Math.max((last+1)*attr.itemSize,pending ? pending.start+pending.count : 0);
-          attr.clearUpdateRanges();
-          attr.addUpdateRange(start,end-start);
-          attr.needsUpdate = true;
+          markInstanceRange(attr,first,last);
         }
       }
       this.count = count;
@@ -3213,7 +3217,7 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
     });
   }
 
-  const trunks = [], batches = [], leafPasses = [];
+  const trunks = [], batches = [], leafPasses = [], woodPasses = [];
   for (const [index, trees] of stands.entries()) {
     const form = arborModels[index], batchBounds = new T.Sphere();
     for (const tree of trees) batchBounds.union(tree.bounds);
@@ -3240,7 +3244,7 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
           mat.onBeforeCompile = shader => {
             original.onBeforeCompile(shader,renderer);
             shader.vertexShader = "invariant gl_Position;\n"+shader.vertexShader;
-            if (tier < 2 && pass !== "color") treeTransition(shader,tier);
+            if (tier < 2 && pass !== "opaque" && pass !== "color") treeTransition(shader,tier);
             if (pass === "color") {
               for (const chunk of ["alphatest_fragment","alphahash_fragment"])
                 shader.fragmentShader = shader.fragmentShader.replace("#include <"+chunk+">","");
@@ -3276,7 +3280,26 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
           };
           mesh.onAfterShadow = () => { mesh.count = main.count; };
         }
-        meshes.push(mesh);
+        if (tier === 0 && n === 0) {
+          // Only the 42-54 m overlap needs screen-door coverage. Both batches
+          // keep the authored bark geometry, transform and individual branch pose.
+          const close = treeInstances(trees), band = treeInstances(trees);
+          const opaqueGeometry = new T.BufferGeometry();
+          opaqueGeometry.setIndex(geo.index);
+          Object.assign(opaqueGeometry.attributes,part.geometry.attributes);
+          opaqueGeometry.setAttribute("branchPose",close.poses);
+          const opaque = new T.InstancedMesh(opaqueGeometry,material("opaque"),trees.length);
+          opaque.name = mesh.name;
+          opaque.instanceMatrix = close.matrices;
+          opaque.receiveShadow = true;
+          opaque.frustumCulled = false;
+          scene.add(opaque);
+          geo.setAttribute("branchPose",band.poses);
+          mesh.instanceMatrix = band.matrices;
+          // This mesh also owns the complete independent light-frustum list.
+          mesh.onAfterShadow = () => { mesh.count = band.count; };
+          woodPasses.push({close,band,opaque,mesh});
+        } else meshes.push(mesh);
         scene.add(mesh);
         if (n === 1) {
           const color = material("color"), depth = material("coverage");
@@ -3333,6 +3356,12 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
     }
     previousEye.copy(eye);
     wasWalking = hide;
+    for (const {close,band,opaque,mesh} of woodPasses) {
+      close.select(frustum,eye,tree => tree.range <= 42);
+      band.select(frustum,eye,tree => !tree.hidden && tree.range > 42 && tree.range < 54);
+      opaque.count = close.count;
+      mesh.count = band.count;
+    }
     for (const { tier, main, meshes } of batches) {
       main.select(frustum,eye,tree => !tree.hidden && (tier === 0 ? tree.range < 54 :
         tier === 1 ? tree.range > 42 && tree.range < 125 : tree.range > 105));
@@ -7239,7 +7268,32 @@ function redwoodGeometry(form) {
   return { branches, foliage, radius, top: bounds.max.y };
 }
 
-function plantRedwoods(scene, sites) {
+// Both passes use the same vertex transform. The depth pass reproduces the
+// original opaque material's alpha test and final alpha for MSAA coverage.
+function plantCoverageMaterial(single, colorPass) {
+  const mat = single.clone();
+  mat.customProgramCacheKey = () => single.customProgramCacheKey() + (colorPass ? "-color" : "-coverage");
+  mat.onBeforeCompile = shader => {
+    if (colorPass) lightPlantCards(shader);
+    else single.onBeforeCompile(shader);
+    shader.vertexShader = "invariant gl_Position;\n" + shader.vertexShader;
+    if (colorPass) {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", "");
+    } else {
+      const end = "#include <alphatest_fragment>";
+      shader.fragmentShader = shader.fragmentShader.split(end)[0] + end +
+        "\nvec3 outgoingLight=vec3(0.);\n#include <opaque_fragment>\n}";
+    }
+  };
+  if (colorPass) {
+    mat.depthFunc = T.EqualDepth;
+    mat.depthWrite = mat.alphaToCoverage = false;
+    // Keep the threshold on the material for Three's shadow caster setup.
+  } else mat.colorWrite = false;
+  return mat;
+}
+
+function plantRedwoods(scene, sites, useCoverage) {
   if (!sites.length) return [];
   const bark = arborModels[0].wood.material.clone();
   bark.color.multiply(new T.Color(0xd8b69c));
@@ -7277,15 +7331,19 @@ function plantRedwoods(scene, sites) {
     const pick = new T.InstancedMesh(branches,bark,plants.length);
     pick.instanceMatrix.copy(woodMesh.instanceMatrix);
     pickables.push(pick);
-    const fullColor = leafMesh.instanceColor.clone(), bounds = plants.map((plant,i) => {
+    const fullColor = leafMesh.instanceColor.clone(), standBounds = new T.Sphere(), bounds = plants.map((plant,i) => {
       const matrix = new T.Matrix4();
       pick.getMatrixAt(i,matrix);
-      return new T.Sphere(new V(0,top/2,0),Math.hypot(radius,top/2)).applyMatrix4(matrix);
+      const sphere = new T.Sphere(new V(0,top/2,0),Math.hypot(radius,top/2)).applyMatrix4(matrix);
+      standBounds.union(sphere);
+      return sphere;
     });
+    const shadowFrustum = new T.Frustum(), shadowVP = new T.Matrix4();
     const distant = new T.InstancedMesh(treeSimplification({geometry:foliage,material:leaves},true).geometry,
       leaves.clone(),plants.length);
     distant.name = "Dawn redwood distant sprays";
     for (const [mesh,far] of [[leafMesh,false],[distant,true]]) {
+      mesh.renderOrder = 1;
       mesh.material = leaves.clone();
       mesh.material.customProgramCacheKey = () => "redwood-"+far;
       mesh.material.onBeforeCompile = shader => {
@@ -7293,6 +7351,14 @@ function plantRedwoods(scene, sites) {
         treeTransition(shader,far ? 2 : 0,105,125);
       };
     }
+    const single = leafMesh.material, color = plantCoverageMaterial(single,true);
+    const coverage = new T.InstancedMesh(foliage,plantCoverageMaterial(single,false),plants.length);
+    coverage.name = "Dawn redwood spray coverage";
+    coverage.instanceMatrix = leafMesh.instanceMatrix;
+    coverage.frustumCulled = false;
+    coverage.visible = false;
+    coverage.renderOrder = 1;
+    scene.add(coverage);
     const standsByMesh = [woodMesh,leafMesh,distant].map(mesh => ({ mesh, slots:new Int32Array(plants.length).fill(-1) }));
     for (const {mesh} of standsByMesh) {
       mesh.receiveShadow = true;
@@ -7300,32 +7366,49 @@ function plantRedwoods(scene, sites) {
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       if (mesh !== distant) {
         mesh.geometry.setAttribute("redwoodShadowMatrix",pick.instanceMatrix);
-        mesh.customDepthMaterial = new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+        mesh.customDepthMaterial = new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,
+          ...(mesh === leafMesh ? {map:leaves.map, alphaTest:leaves.alphaTest, side:leaves.side} : {})});
         mesh.customDepthMaterial.onBeforeCompile = shader => {
           shader.vertexShader="attribute mat4 redwoodShadowMatrix;\n#define instanceMatrix redwoodShadowMatrix\n"+shader.vertexShader;
         };
         mesh.castShadow = true;
         let count = 0;
-        mesh.onBeforeShadow = () => { count = mesh.count; mesh.count = plants.length; };
+        mesh.onBeforeShadow = (_renderer, _object, _camera, shadowCamera) => {
+          count = mesh.count;
+          shadowFrustum.setFromProjectionMatrix(
+            shadowVP.multiplyMatrices(shadowCamera.projectionMatrix, shadowCamera.matrixWorldInverse),
+          );
+          mesh.count = shadowFrustum.intersectsSphere(standBounds) ? plants.length : 0;
+        };
         mesh.onAfterShadow = () => { mesh.count = count; };
       }
       scene.add(mesh);
     }
     const frustum = new T.Frustum(), vp = new T.Matrix4(), eye = new V();
+    const visible = [], ranges = new Float64Array(plants.length);
     const before = scene.onBeforeRender;
     scene.onBeforeRender = function(renderer,stage,camera) {
       before.call(this,renderer,stage,camera);
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       camera.getWorldPosition(eye);
+      coverage.visible = useCoverage(camera);
+      leafMesh.material = coverage.visible ? color : single;
+      leafMesh.renderOrder = coverage.visible ? 4 : 1;
+      visible.length = 0;
+      for (const [i,bound] of bounds.entries()) {
+        if (!frustum.intersectsSphere(bound)) continue;
+        dummy.position.fromArray(pick.instanceMatrix.array,i*16+12);
+        ranges[i] = dummy.position.distanceTo(eye);
+        visible.push(i);
+      }
+      visible.sort((a,b) => Math.floor(ranges[a]/4) - Math.floor(ranges[b]/4));
       for (const {mesh,slots} of standsByMesh) {
         let count = 0, first = Infinity, last = -1;
-        for (const [i,bound] of bounds.entries()) {
-          if (!frustum.intersectsSphere(bound)) continue;
-          pick.getMatrixAt(i,dummy.matrix);
-          dummy.position.setFromMatrixPosition(dummy.matrix);
-          const range = dummy.position.distanceTo(eye);
+        for (const i of visible) {
+          const range = ranges[i];
           if ((mesh===distant && range<=105) || (mesh===leafMesh && range>=125)) continue;
           if (slots[count] !== i) {
+            pick.getMatrixAt(i,dummy.matrix);
             mesh.setMatrixAt(count,dummy.matrix);
             if (mesh!==woodMesh) mesh.setColorAt(count,tint.fromBufferAttribute(fullColor,i));
             slots[count] = i;
@@ -7336,10 +7419,10 @@ function plantRedwoods(scene, sites) {
         }
         mesh.count = count;
         for (const attr of [mesh.instanceMatrix,mesh.instanceColor]) if (attr && last>=first) {
-          attr.addUpdateRange(first*attr.itemSize,(last-first+1)*attr.itemSize);
-          attr.needsUpdate = true;
+          markInstanceRange(attr,first,last);
         }
       }
+      coverage.count = leafMesh.count;
     };
   });
   return pickables;
@@ -7463,7 +7546,7 @@ function groveFanPalmGeometry(random) {
 }
 
 // All coordinates and clearances are in world metres. Palm heights measure to the crown base.
-function plantGroveFloor(scene, bounds, canPlant, palms) {
+function plantGroveFloor(scene, bounds, canPlant, palms, useCoverage) {
   let seed = 0x54391a;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const [minX, minZ, maxX, maxZ] = bounds;
@@ -7480,14 +7563,15 @@ function plantGroveFloor(scene, bounds, canPlant, palms) {
   const dummy = new T.Object3D();
   if (tufts.length) {
     const { geometry, material } = groveSedgeGeometry(random);
-    material.onBeforeCompile = shader => {
+    const fading = material.clone();
+    fading.onBeforeCompile = shader => {
       lightPlantCards(shader);
       shader.vertexShader = "varying float bedCoverage;\n" + shader.vertexShader.replace("#include <begin_vertex>",
         `#include <begin_vertex>
          float range=distance(cameraPosition,instanceMatrix[3].xyz);
          bedCoverage=(1.-smoothstep(65.,75.,range))*(1.-smoothstep(30.,38.,cameraPosition.y));`);
       shader.fragmentShader = "varying float bedCoverage;\n" + lodNoise + "\n" + shader.fragmentShader.replace(
-        "#include <alphatest_fragment>", "#include <alphatest_fragment>\nif(bedCoverage<1. && lodNoise()>=bedCoverage) discard;");
+        "#include <alphatest_fragment>", "if(bedCoverage<1. && lodNoise()>=bedCoverage) discard;\n#include <alphatest_fragment>");
     };
     const cell = (x,z) => Math.min(3,Math.floor(4*(x-minX)/(maxX-minX))) +
       4*Math.min(3,Math.floor(4*(z-minZ)/(maxZ-minZ)));
@@ -7510,12 +7594,33 @@ function plantGroveFloor(scene, bounds, canPlant, palms) {
       bed.setMatrixAt(i, dummy.matrix);
       bed.setColorAt(i, shade.setScalar(0.86 + 0.14 * random()));
     });
-    for (const bed of beds) bed.computeBoundingSphere();
+    const depth = plantCoverageMaterial(material,false), fadingDepth = plantCoverageMaterial(fading,false);
+    const color = plantCoverageMaterial(material,true);
+    const coverage = beds.map(bed => {
+      bed.computeBoundingSphere();
+      const mesh = new T.InstancedMesh(geometry,depth,bed.count);
+      mesh.name = "Sedge coverage";
+      mesh.instanceMatrix = bed.instanceMatrix;
+      mesh.boundingSphere = bed.boundingSphere;
+      scene.add(mesh);
+      return mesh;
+    });
     const before = scene.onBeforeRender;
     scene.onBeforeRender = function(renderer,stage,camera) {
       before.call(this,renderer,stage,camera);
       const y = camera.position.y;
-      for (const bed of beds) bed.visible = y < 38 && bed.boundingSphere.center.distanceTo(camera.position) < 75+bed.boundingSphere.radius;
+      const prepass = useCoverage(camera);
+      for (const [i,bed] of beds.entries()) {
+        const sphere = bed.boundingSphere, distance = sphere.center.distanceTo(camera.position);
+        bed.visible = y < 38 && distance < 75+sphere.radius;
+        const close = y <= 30 && distance+sphere.radius <= 65;
+        coverage[i].visible = prepass && bed.visible;
+        coverage[i].material = close ? depth : fadingDepth;
+        bed.material = prepass ? color : close ? material : fading;
+        // Render front-to-back after tree coverage and before ground shading.
+        coverage[i].renderOrder = 1 + distance/(1+distance);
+        bed.renderOrder = prepass ? 4 : coverage[i].renderOrder;
+      }
     };
   }
   const available = palms.filter(([x, z, h]) => canPlant(x, z, 1.7 * h / 3.2));
@@ -7546,7 +7651,7 @@ function insideGrove(x, z, inset = 0) {
     Math.abs(z - redwoodGrove.z) <= redwoodGrove.d / 2 - inset;
 }
 
-function plantCampusGrove(scene) {
+function plantCampusGrove(scene, useCoverage) {
   const g = redwoodGrove;
   const bounds = [g.x - g.w / 2, g.z - g.d / 2, g.x + g.w / 2, g.z + g.d / 2];
   const clearGround = (x, z, margin, roadCutoff = 0.08) => {
@@ -7580,8 +7685,8 @@ function plantCampusGrove(scene) {
       sites.push([x, z, size]);
     }
   }
-  const trunks = plantRedwoods(scene, sites);
-  const palmMesh = plantGroveFloor(scene, bounds, clearGround, palms);
+  const trunks = plantRedwoods(scene, sites, useCoverage);
+  const palmMesh = plantGroveFloor(scene, bounds, clearGround, palms, useCoverage);
   if (palmMesh) trunks.push(palmMesh);
   return trunks;
 }
@@ -7614,7 +7719,7 @@ function explore() {
       if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) break;
       gl.deleteSync(pendingFrames.shift());
     }
-    return pendingFrames.length >= (controls.dragging ? 1 : 2);
+    return pendingFrames.length >= 2;
   }
   screen.addEventListener("webglcontextlost", () => { pendingFrames.length = 0; });
   screen.addEventListener("webglcontextrestored", () => { installShadowPass(); quality(true); });
@@ -7649,7 +7754,7 @@ function explore() {
   landmarks.traverse(o => { if(o.isMesh) buildings.push(o); });
   dressAuditoriumPaths(scene);
   const trees = vegetation(scene, sun, camera, renderer, treeOcclusion(architecture), () => mode === "walk");
-  trees.trunks.push(...plantCampusGrove(scene));
+  trees.trunks.push(...plantCampusGrove(scene, view => view === camera && q === 2));
   const flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks),
     blades = grass(scene);
   reflectCampusWindows(renderer,scene,landmarks);
@@ -8447,7 +8552,10 @@ function explore() {
     renderer.render(scene, camera);
     if (gl.fenceSync) {
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      if (fence) pendingFrames.push(fence);
+      if (fence) {
+        pendingFrames.push(fence);
+        gl.flush();
+      }
     }
     dirty = !!pendingShadow;
   }

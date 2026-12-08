@@ -4,7 +4,7 @@ function insideGrove(x, z, inset = 0) {
     Math.abs(z - redwoodGrove.z) <= redwoodGrove.d / 2 - inset;
 }
 
-function plantCampusGrove(scene) {
+function plantCampusGrove(scene, useCoverage) {
   const g = redwoodGrove;
   const bounds = [g.x - g.w / 2, g.z - g.d / 2, g.x + g.w / 2, g.z + g.d / 2];
   const clearGround = (x, z, margin, roadCutoff = 0.08) => {
@@ -38,8 +38,8 @@ function plantCampusGrove(scene) {
       sites.push([x, z, size]);
     }
   }
-  const trunks = plantRedwoods(scene, sites);
-  const palmMesh = plantGroveFloor(scene, bounds, clearGround, palms);
+  const trunks = plantRedwoods(scene, sites, useCoverage);
+  const palmMesh = plantGroveFloor(scene, bounds, clearGround, palms, useCoverage);
   if (palmMesh) trunks.push(palmMesh);
   return trunks;
 }

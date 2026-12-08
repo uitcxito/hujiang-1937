@@ -33,10 +33,12 @@ test("nine tree batches per part preserve shadow-only casters, cube-face visibil
   scene.add(sun, sun.target);
   const eye = new T.PerspectiveCamera(90, 1, 0.1, 75);
   const { trunks: pickables, setHighQuality } = vegetation(scene, sun, eye);
-  const woods = scene.children.filter(mesh => mesh.name === "Tree wood");
+  const woods = scene.children.filter(mesh => mesh.name === "Tree wood" && mesh.castShadow);
+  const closeWoods = scene.children.filter(mesh => mesh.name === "Tree wood" && !mesh.castShadow);
   const foliage = scene.children.filter(mesh => mesh.name === "Tree foliage");
   const coverage = scene.children.filter(mesh => mesh.name === "Leaf coverage prepass");
   assert.equal(woods.length, 9);
+  assert.equal(closeWoods.length, 9);
   assert.equal(foliage.length, 9);
   assert.equal(coverage.length, 9);
   eye.position.y = 2;
@@ -54,9 +56,13 @@ test("nine tree batches per part preserve shadow-only casters, cube-face visibil
     // The last tree is centred outside the eye frustum but its crown overlaps the edge.
     const drawn = i === 0 ? [45, 30] : [45];
     assert.deepEqual(xs(mesh.instanceMatrix, mesh.count), drawn);
-    assert.equal(mesh.count, foliage[i].count);
-    assert.equal(mesh.instanceMatrix, foliage[i].instanceMatrix);
-    assert.equal(mesh.geometry.getAttribute("branchPose"), foliage[i].geometry.getAttribute("branchPose"));
+    assert.equal(mesh.count + closeWoods[i].count, foliage[i].count);
+    const bark = {...T.ShaderLib.standard};
+    closeWoods[i].material.onBeforeCompile(bark);
+    assert(!bark.fragmentShader.includes("discard"));
+    assert.equal(closeWoods[i].count,0);
+    mesh.material.onBeforeCompile(bark);
+    assert(bark.fragmentShader.includes("lodNoise"));
     const depth = coverage[i], leaf = foliage[i];
     assert(depth.visible && !depth.castShadow && depth.material.depthWrite && !depth.material.colorWrite);
     assert.equal(depth.renderOrder, 1);
@@ -121,7 +127,7 @@ test("nine tree batches per part preserve shadow-only casters, cube-face visibil
     setRenderTarget() {},
     render(scene, face) {
       scene.onBeforeRender(this, scene, face);
-      faces.push(xs(woods[1].instanceMatrix, woods[1].count));
+      faces.push([xs(woods[1].instanceMatrix, woods[1].count),xs(closeWoods[1].instanceMatrix,closeWoods[1].count)]);
       for (const [i, leaf] of foliage.entries()) {
         assert(!coverage[i].visible);
         assert.equal(leaf.material.map, arborModels[i].leaves.material.map);
@@ -130,7 +136,7 @@ test("nine tree batches per part preserve shadow-only casters, cube-face visibil
     },
   });
   cube.update(renderer, scene);
-  assert.deepEqual(faces, [[45], [-45, -39, -40], [], [], [], []]);
+  assert.deepEqual(faces, [[[45],[]], [[-45],[-39,-40]], [[],[]], [[],[]], [[],[]], [[],[]]]);
   scene.onBeforeRender(renderer, scene, eye);
   for (const [i, leaf] of foliage.entries()) {
     assert(coverage[i].visible);

@@ -114,7 +114,7 @@ function groveFanPalmGeometry(random) {
 }
 
 // All coordinates and clearances are in world metres. Palm heights measure to the crown base.
-function plantGroveFloor(scene, bounds, canPlant, palms) {
+function plantGroveFloor(scene, bounds, canPlant, palms, useCoverage) {
   let seed = 0x54391a;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const [minX, minZ, maxX, maxZ] = bounds;
@@ -131,14 +131,15 @@ function plantGroveFloor(scene, bounds, canPlant, palms) {
   const dummy = new T.Object3D();
   if (tufts.length) {
     const { geometry, material } = groveSedgeGeometry(random);
-    material.onBeforeCompile = shader => {
+    const fading = material.clone();
+    fading.onBeforeCompile = shader => {
       lightPlantCards(shader);
       shader.vertexShader = "varying float bedCoverage;\n" + shader.vertexShader.replace("#include <begin_vertex>",
         `#include <begin_vertex>
          float range=distance(cameraPosition,instanceMatrix[3].xyz);
          bedCoverage=(1.-smoothstep(65.,75.,range))*(1.-smoothstep(30.,38.,cameraPosition.y));`);
       shader.fragmentShader = "varying float bedCoverage;\n" + lodNoise + "\n" + shader.fragmentShader.replace(
-        "#include <alphatest_fragment>", "#include <alphatest_fragment>\nif(bedCoverage<1. && lodNoise()>=bedCoverage) discard;");
+        "#include <alphatest_fragment>", "if(bedCoverage<1. && lodNoise()>=bedCoverage) discard;\n#include <alphatest_fragment>");
     };
     const cell = (x,z) => Math.min(3,Math.floor(4*(x-minX)/(maxX-minX))) +
       4*Math.min(3,Math.floor(4*(z-minZ)/(maxZ-minZ)));
@@ -161,12 +162,33 @@ function plantGroveFloor(scene, bounds, canPlant, palms) {
       bed.setMatrixAt(i, dummy.matrix);
       bed.setColorAt(i, shade.setScalar(0.86 + 0.14 * random()));
     });
-    for (const bed of beds) bed.computeBoundingSphere();
+    const depth = plantCoverageMaterial(material,false), fadingDepth = plantCoverageMaterial(fading,false);
+    const color = plantCoverageMaterial(material,true);
+    const coverage = beds.map(bed => {
+      bed.computeBoundingSphere();
+      const mesh = new T.InstancedMesh(geometry,depth,bed.count);
+      mesh.name = "Sedge coverage";
+      mesh.instanceMatrix = bed.instanceMatrix;
+      mesh.boundingSphere = bed.boundingSphere;
+      scene.add(mesh);
+      return mesh;
+    });
     const before = scene.onBeforeRender;
     scene.onBeforeRender = function(renderer,stage,camera) {
       before.call(this,renderer,stage,camera);
       const y = camera.position.y;
-      for (const bed of beds) bed.visible = y < 38 && bed.boundingSphere.center.distanceTo(camera.position) < 75+bed.boundingSphere.radius;
+      const prepass = useCoverage(camera);
+      for (const [i,bed] of beds.entries()) {
+        const sphere = bed.boundingSphere, distance = sphere.center.distanceTo(camera.position);
+        bed.visible = y < 38 && distance < 75+sphere.radius;
+        const close = y <= 30 && distance+sphere.radius <= 65;
+        coverage[i].visible = prepass && bed.visible;
+        coverage[i].material = close ? depth : fadingDepth;
+        bed.material = prepass ? color : close ? material : fading;
+        // Render front-to-back after tree coverage and before ground shading.
+        coverage[i].renderOrder = 1 + distance/(1+distance);
+        bed.renderOrder = prepass ? 4 : coverage[i].renderOrder;
+      }
     };
   }
   const available = palms.filter(([x, z, h]) => canPlant(x, z, 1.7 * h / 3.2));

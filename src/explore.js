@@ -24,7 +24,7 @@ function explore() {
       if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) break;
       gl.deleteSync(pendingFrames.shift());
     }
-    return pendingFrames.length >= (controls.dragging ? 1 : 2);
+    return pendingFrames.length >= 2;
   }
   screen.addEventListener("webglcontextlost", () => { pendingFrames.length = 0; });
   screen.addEventListener("webglcontextrestored", () => { installShadowPass(); quality(true); });
@@ -59,7 +59,7 @@ function explore() {
   landmarks.traverse(o => { if(o.isMesh) buildings.push(o); });
   dressAuditoriumPaths(scene);
   const trees = vegetation(scene, sun, camera, renderer, treeOcclusion(architecture), () => mode === "walk");
-  trees.trunks.push(...plantCampusGrove(scene));
+  trees.trunks.push(...plantCampusGrove(scene, view => view === camera && q === 2));
   const flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks),
     blades = grass(scene);
   reflectCampusWindows(renderer,scene,landmarks);
@@ -857,7 +857,10 @@ function explore() {
     renderer.render(scene, camera);
     if (gl.fenceSync) {
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      if (fence) pendingFrames.push(fence);
+      if (fence) {
+        pendingFrames.push(fence);
+        gl.flush();
+      }
     }
     dirty = !!pendingShadow;
   }

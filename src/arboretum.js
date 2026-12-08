@@ -39,6 +39,16 @@ function individualBranches(shader) {
       );
 }
 
+function markInstanceRange(attr, first, last) {
+  // Merge unconsumed edits when this batch was empty or culled on the previous draw.
+  const pending = attr.updateRanges[0];
+  const start = Math.min(first * attr.itemSize,pending?.start ?? Infinity);
+  const end = Math.max((last+1)*attr.itemSize,pending ? pending.start+pending.count : 0);
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(start,end-start);
+  attr.needsUpdate = true;
+}
+
 // A pass owns its compacted instance attributes. Keep existing slots when the visible order is stable.
 function treeInstances(trees) {
   const matrices = new T.InstancedBufferAttribute(new Float32Array(trees.length * 16), 16).setUsage(T.DynamicDrawUsage);
@@ -67,13 +77,7 @@ function treeInstances(trees) {
       }
       if (last >= first) {
         for (const attr of [matrices, poses]) {
-          // Merge unconsumed edits when this batch was empty or culled on the previous draw.
-          const pending = attr.updateRanges[0];
-          const start = Math.min(first * attr.itemSize,pending?.start ?? Infinity);
-          const end = Math.max((last+1)*attr.itemSize,pending ? pending.start+pending.count : 0);
-          attr.clearUpdateRanges();
-          attr.addUpdateRange(start,end-start);
-          attr.needsUpdate = true;
+          markInstanceRange(attr,first,last);
         }
       }
       this.count = count;
@@ -154,7 +158,7 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
     });
   }
 
-  const trunks = [], batches = [], leafPasses = [];
+  const trunks = [], batches = [], leafPasses = [], woodPasses = [];
   for (const [index, trees] of stands.entries()) {
     const form = arborModels[index], batchBounds = new T.Sphere();
     for (const tree of trees) batchBounds.union(tree.bounds);
@@ -181,7 +185,7 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
           mat.onBeforeCompile = shader => {
             original.onBeforeCompile(shader,renderer);
             shader.vertexShader = "invariant gl_Position;\n"+shader.vertexShader;
-            if (tier < 2 && pass !== "color") treeTransition(shader,tier);
+            if (tier < 2 && pass !== "opaque" && pass !== "color") treeTransition(shader,tier);
             if (pass === "color") {
               for (const chunk of ["alphatest_fragment","alphahash_fragment"])
                 shader.fragmentShader = shader.fragmentShader.replace("#include <"+chunk+">","");
@@ -217,7 +221,26 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
           };
           mesh.onAfterShadow = () => { mesh.count = main.count; };
         }
-        meshes.push(mesh);
+        if (tier === 0 && n === 0) {
+          // Only the 42-54 m overlap needs screen-door coverage. Both batches
+          // keep the authored bark geometry, transform and individual branch pose.
+          const close = treeInstances(trees), band = treeInstances(trees);
+          const opaqueGeometry = new T.BufferGeometry();
+          opaqueGeometry.setIndex(geo.index);
+          Object.assign(opaqueGeometry.attributes,part.geometry.attributes);
+          opaqueGeometry.setAttribute("branchPose",close.poses);
+          const opaque = new T.InstancedMesh(opaqueGeometry,material("opaque"),trees.length);
+          opaque.name = mesh.name;
+          opaque.instanceMatrix = close.matrices;
+          opaque.receiveShadow = true;
+          opaque.frustumCulled = false;
+          scene.add(opaque);
+          geo.setAttribute("branchPose",band.poses);
+          mesh.instanceMatrix = band.matrices;
+          // This mesh also owns the complete independent light-frustum list.
+          mesh.onAfterShadow = () => { mesh.count = band.count; };
+          woodPasses.push({close,band,opaque,mesh});
+        } else meshes.push(mesh);
         scene.add(mesh);
         if (n === 1) {
           const color = material("color"), depth = material("coverage");
@@ -274,6 +297,12 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
     }
     previousEye.copy(eye);
     wasWalking = hide;
+    for (const {close,band,opaque,mesh} of woodPasses) {
+      close.select(frustum,eye,tree => tree.range <= 42);
+      band.select(frustum,eye,tree => !tree.hidden && tree.range > 42 && tree.range < 54);
+      opaque.count = close.count;
+      mesh.count = band.count;
+    }
     for (const { tier, main, meshes } of batches) {
       main.select(frustum,eye,tree => !tree.hidden && (tier === 0 ? tree.range < 54 :
         tier === 1 ? tree.range > 42 && tree.range < 125 : tree.range > 105));
