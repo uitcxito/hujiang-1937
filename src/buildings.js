@@ -23,27 +23,25 @@ function sub(g, x, y, z, turn = 0) {
   g.add(p);
   return p;
 }
+function slopeRoof(group, depth, height, rise, side) {
+  const face = sub(group, 0, height + rise / 2, side * depth / 4);
+  face.rotation.x = side * Math.atan2(rise, depth / 2);
+  return face;
+}
 function pitchRoof(g, w, d, h, rise) {
-  const sh = profile([
-    [-d / 2, 0],
-    [d / 2, 0],
-    [0, rise],
-  ]);
+  const sh = profile([[-d / 2, 0], [d / 2, 0], [0, rise]]);
   const ends = sub(g, -w / 2, h, 0, Math.PI / 2);
   extrude(ends, sh, w, brick);
   const length = Math.hypot(d / 2, rise);
   for (const side of [-1, 1]) {
-    const pitch = sub(g, 0, h + rise / 2, (side * d) / 4);
-    pitch.rotation.x = side * Math.atan2(rise, d / 2);
+    const pitch = slopeRoof(g, d, h, rise, side);
     box(pitch, 0, 0, 0, w + 0.56, 0.19, length + 0.43, roof);
     box(g, 0, h - 0.05, side * (d / 2 + 0.12), w + 0.4, 0.18, 0.32, darkStone);
   }
   box(g, 0, h + rise + 0.12, 0, w + 0.6, 0.19, 0.28, roof);
 }
 function archPath(w, h, pointed) {
-  const p = new T.Shape(),
-    a = w / 2,
-    spring = h - (pointed ? w * 0.62 : w * 0.22);
+  const p = new T.Shape(), a = w / 2, spring = h - (pointed ? w * 0.62 : w * 0.22);
   p.moveTo(-a, 0);
   p.lineTo(a, 0);
   p.lineTo(a, spring);
@@ -78,18 +76,6 @@ function arch(g, x, y, w, h, door = false, pointed = true) {
   } else {
     for (const k of [-1, 1]) box(a, (k * w) / 6, h * 0.428, 0.23, 0.085, h * 0.85, 0.11, stone);
     for (const q of [0.32, 0.62]) box(a, 0, h * q, 0.24, w - 0.16, 0.082, 0.12, stone);
-    if (w > 3.7) {
-      for (const k of [-2, -1, 0, 1, 2]) {
-        const xx = (k * w) / 6.3,
-          top = h - w * 0.56 * Math.pow(Math.abs(xx) / (w * 0.5), 1.36);
-        box(a, xx, top * 0.5, 0.26, 0.1, top - 0.14, 0.15, stone);
-      }
-      for (const k of [-1, 1]) {
-        const tracery = sub(a, k * w * 0.2, h * 0.64, 0.25);
-        for (const j of [-1, 1])
-          rod(tracery, new V(j * w * 0.094, 0, 0), new V(0, w * 0.19, 0), 0.055, 0.06, stone, 6);
-      }
-    }
     box(a, 0, -0.06, 0.13, w + 0.52, 0.14, 0.5, stone);
   }
 }
@@ -124,8 +110,7 @@ function collectTreads(root) {
       if (!o.isMesh || o.userData.step) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       const matrix = angle ? new T.Matrix4().multiplyMatrices(align, o.matrixWorld) : o.matrixWorld;
-      const b = o.geometry.boundingBox.clone().applyMatrix4(matrix),
-        ground = group.position.y;
+      const b = o.geometry.boundingBox.clone().applyMatrix4(matrix), ground = group.position.y;
       if (b.max.y < ground + 0.68 || b.min.y > ground + 1.65) return;
       if (
         footprint.some(
@@ -137,16 +122,13 @@ function collectTreads(root) {
         )
       )
         return;
-      const c = b.getCenter(new V()).applyMatrix4(fromAligned),
-        size = b.getSize(new V());
+      const c = b.getCenter(new V()).applyMatrix4(fromAligned), size = b.getSize(new V());
       solid(s, c.x, c.z, size.x, size.z, size.y, b.min.y, angle);
     });
   }
   root.traverse((o) => {
     if (!o.userData.step) return;
-    const b = new T.Box3().setFromObject(o),
-      c = b.getCenter(new V()),
-      s = b.getSize(new V());
+    const b = new T.Box3().setFromObject(o), c = b.getCenter(new V()), s = b.getSize(new V());
     stairTreads.push({ x: c.x, z: c.z, w: s.x, d: s.z, y: b.max.y });
   });
 }
@@ -155,6 +137,20 @@ function endFace(g, w, d, side) {
 }
 function wallFace(g, d, side) {
   return sub(g, 0, 0, (side * d) / 2, side === 1 ? 0 : Math.PI);
+}
+// Construct each face when visited, preserving the mesh traversal order.
+function* walls(group, depth) {
+  for (const side of [-1, 1]) yield [wallFace(group, depth, side), side];
+}
+function* ends(group, width, depth) {
+  for (const side of [-1, 1]) yield [endFace(group, width, depth, side), side];
+}
+function stories(face, x, count, sill, step, ...windowSpec) {
+  for (let floor = 0; floor < count; floor++) lights(face, x, sill + floor * step, ...windowSpec);
+}
+function balustrade(face, z, count, span, post, rail) {
+  for (const x of bays(count, span)) box(face, x, post[0], z, ...post.slice(1), stone);
+  box(face, 0, rail[0], z, ...rail.slice(1), stone);
 }
 function wing(g, w, d, h, rise) {
   box(g, 0, h / 2, 0, w, h, d, brick);
@@ -174,8 +170,7 @@ function gableEdge(g, d, h, rise) {
 }
 // Local façade coordinates look out of the building along +Z. Dimensions are in metres.
 const casement = (() => {
-  const c = canvas(96, 144),
-    ctx = c.getContext("2d");
+  const c = canvas(96, 144), ctx = c.getContext("2d");
   ctx.drawImage(glass.map.image, 0, 0, c.width, c.height);
   ctx.strokeStyle = "#b8b3a6";
   ctx.lineWidth = 3;
@@ -188,8 +183,7 @@ const casement = (() => {
 const casementPlanes = new Map();
 function casementPlane(count) {
   if (!casementPlanes.has(count)) {
-    const plane = new T.PlaneGeometry(1, 1),
-      uv = plane.attributes.uv;
+    const plane = new T.PlaneGeometry(1, 1), uv = plane.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * count);
     casementPlanes.set(count, plane);
   }
@@ -224,23 +218,10 @@ function timberDoor(face, x, y, w, h) {
 function belt(face, w, y, material = stone, depth = 0.22) {
   return box(face, 0, y, 0.055, w + 0.12, 0.13, depth, material);
 }
-function oculus(face, x, y, r, spokes = 0) {
-  const disk = mesh(face, new T.CircleGeometry(r, 28), glass, x, y, 0.12);
-  mesh(face, new T.TorusGeometry(r, Math.max(0.06, r * 0.12), 7, 28), stone, x, y, 0.15);
-  for (let i = 0; i < spokes; i++)
-    box(face, x, y, disk.position.z + 0.06, 0.06, r * 1.94, 0.07, stone).rotation.z =
-      (Math.PI * i) / spokes;
-}
 // The back of a cross-gable runs INTO the main roof; its front is a wall with real thickness.
 function frontGable(face, x, front, w, bottom, eave, rise, depth, coping = false) {
   const f = sub(face, x, 0, front);
-  const shape = profile([
-    [-w / 2, bottom],
-    [w / 2, bottom],
-    [w / 2, eave],
-    [0, eave + rise],
-    [-w / 2, eave],
-  ]);
+  const shape = profile([[-w / 2, bottom], [w / 2, bottom], [w / 2, eave], [0, eave + rise], [-w / 2, eave]]);
   extrude(f, shape, depth, brick, -depth);
   const run = Math.hypot(w / 2, rise);
   for (const side of [-1, 1]) {
@@ -253,16 +234,7 @@ function frontGable(face, x, front, w, bottom, eave, rise, depth, coping = false
 }
 function dormer(face, x, w, eave, roofSlope, height, rise, inset = 0.45, count = 1) {
   const bottom = eave + inset * roofSlope - 0.22;
-  const f = frontGable(
-    face,
-    x,
-    -inset,
-    w,
-    bottom,
-    bottom + height,
-    rise,
-    (height + rise) / roofSlope + 0.1,
-  );
+  const f = frontGable(face, x, -inset, w, bottom, bottom + height, rise, (height + rise) / roofSlope + 0.1);
   lights(f, 0, bottom + 0.15, w * 0.59, height * 0.83, count);
 }
 function portico(face, width, depth, height, columns) {
@@ -270,15 +242,7 @@ function portico(face, width, depth, height, columns) {
   box(face, 0, height + 0.34, depth / 2, width + 0.16, 0.13, depth + 0.15, darkStone);
   for (const x of columns) {
     box(face, x, 0.25, depth - 0.29, 0.56, 0.5, 0.56, stone);
-    rod(
-      face,
-      new V(x, 0.37, depth - 0.29),
-      new V(x, height - 0.2, depth - 0.29),
-      0.195,
-      0.155,
-      stone,
-      10,
-    );
+    rod(face, new V(x, 0.37, depth - 0.29), new V(x, height - 0.2, depth - 0.29), 0.195, 0.155, stone, 10);
     box(face, x, height - 0.15, depth - 0.29, 0.48, 0.24, 0.48, stone);
   }
   steps(sub(face, 0, 0, depth - 0.21), width);
@@ -286,16 +250,7 @@ function portico(face, width, depth, height, columns) {
 function merlons(face, width, top, count) {
   belt(face, width, top - 0.12);
   for (let j = 0; j < count; j++)
-    box(
-      face,
-      ((j + 0.5 - count / 2) * width) / count,
-      top + 0.15,
-      0,
-      width / (count * 2),
-      0.31,
-      0.31,
-      brick,
-    );
+    box(face, ((j + 0.5 - count / 2) * width) / count, top + 0.15, 0, width / (count * 2), 0.31, 0.31, brick);
 }
 function ridgeStack(g, x, z, top) {
   box(g, x, top - 0.92, z, 0.63, 1.84, 0.77, brick);
@@ -329,8 +284,7 @@ function openingOutline(path, width, apex, spring) {
 }
 // A cut-through porch wall exposes the timber door set behind two stepped masonry reveals.
 function recessedEntry(face, width, wallHeight, depth, doorWidth, apex, spring) {
-  const block = new T.Shape(),
-    outer = doorWidth + 0.46;
+  const block = new T.Shape(), outer = doorWidth + 0.46;
   block.moveTo(-width / 2, 0);
   block.lineTo(-outer / 2, 0);
   openingOutline(block, outer, apex + 0.25, spring);
@@ -348,14 +302,7 @@ function recessedEntry(face, width, wallHeight, depth, doorWidth, apex, spring) 
     openingOutline(outerEdge, w, top, spring);
     outerEdge.lineTo(w / 2 - rim, 0);
     outerEdge.lineTo(w / 2 - rim, spring);
-    outerEdge.bezierCurveTo(
-      w / 2 - rim,
-      spring + (top - spring) * 0.5,
-      w * 0.23,
-      top - rim - 0.16,
-      0,
-      top - rim,
-    );
+    outerEdge.bezierCurveTo(w / 2 - rim, spring + (top - spring) * 0.5, w * 0.23, top - rim - 0.16, 0, top - rim);
     outerEdge.bezierCurveTo(
       -w * 0.23,
       top - rim - 0.16,
@@ -376,23 +323,4 @@ function recessedEntry(face, width, wallHeight, depth, doorWidth, apex, spring) 
   extrude(back, door, 0.07, wood);
   timberDoor(back, 0, 0.12, doorWidth - 0.09, spring - 0.14);
   lights(back, 0, spring + 0.01, doorWidth * 0.69, (apex - spring) * 0.37, 3);
-}
-function compoundLight(face, width, sill, height, round) {
-  const f = sub(face, 0, sill, 0.05);
-  extrude(f, archPath(width, height, !round), 0.11, stone);
-  const span = width * 0.84,
-    unit = span / 5;
-  for (let i = 0; i < 5; i++) {
-    const x = (i - 2) * unit,
-      top = height * (0.91 - 0.072 * Math.abs(i - 2) - 0.021 * (i - 2) ** 2);
-    const low = height * 0.255,
-      mid = height * 0.35;
-    const lower = sub(f, x, 0.22, 0.117);
-    mesh(lower, casementPlane(1), casement, 0, low / 2, 0).scale.set(unit * 0.64, low, 1);
-    const upper = sub(f, x, mid, 0.117);
-    extrude(upper, archPath(unit * 0.68, top - mid, true), 0.04, glass);
-    box(upper, 0, (top - mid) * 0.4, 0.057, unit * 0.65, 0.037, 0.05, frame);
-    box(upper, 0, (top - mid) * 0.46, 0.056, 0.038, (top - mid) * 0.89, 0.05, frame);
-  }
-  belt(f, width, 0.07);
 }

@@ -1,18 +1,14 @@
 // Housing, gate services and the smaller structures on the period plan.
 const greenhouseGlass = std(0x9baea4, { metalness: 0.1, roughness: 0.27, side: T.DoubleSide });
 function greenhouse(s, g) {
-  const { w, d } = s,
-    h = 1.83,
-    rise = 1.06;
+  const { w, d } = s, h = 1.83, rise = 1.06;
   const gl = greenhouseGlass;
   box(g, 0, 0.23, 0, w, 0.46, d, brick);
-  for (const side of [-1, 1]) {
-    const f = wallFace(g, d, side);
+  for (const [f, side] of walls(g, d)) {
     box(f, 0, (h + 0.46) / 2, 0, w, h - 0.46, 0.06, gl);
     for (const x of bays(10, w)) box(f, x, (h + 0.46) / 2, 0.06, 0.06, h - 0.45, 0.1, frame);
     for (const y of [0.48, 1.08, h]) box(f, 0, y, 0.04, w + 0.12, 0.07, 0.12, wood);
-    const pitch = sub(g, 0, h + rise / 2, (side * d) / 4);
-    pitch.rotation.x = side * Math.atan2(rise, d / 2);
+    const pitch = slopeRoof(g, d, h, rise, side);
     const length = Math.hypot(rise, d / 2);
     box(pitch, 0, 0, 0, w + 0.1, 0.07, length + 0.08, gl);
     for (const x of bays(10, w)) box(pitch, x, 0.064, 0, 0.057, 0.07, length + 0.12, frame);
@@ -20,16 +16,7 @@ function greenhouse(s, g) {
     const end = endFace(g, w, d, side);
     extrude(
       end,
-      profile([
-        [-d / 2, 0.45],
-        [d / 2, 0.45],
-        [d / 2, h],
-        [0, h + rise],
-        [-d / 2, h],
-      ]),
-      0.053,
-      gl,
-    );
+      profile([[-d / 2, 0.45], [d / 2, 0.45], [d / 2, h], [0, h + rise], [-d / 2, h]]), 0.053, gl);
     for (const x of bays(5, d)) {
       const top = h + rise * (1 - (2 * Math.abs(x)) / d);
       box(end, x, (top + 0.45) / 2, 0.07, 0.065, top - 0.45, 0.11, frame);
@@ -39,15 +26,10 @@ function greenhouse(s, g) {
   }
 }
 function playShelter(s, g, base) {
-  const w = s.d,
-    d = s.w,
-    h = 3.15,
-    b = sub(g, 0, 0, 0, Math.PI / 2);
-  const rise = 1.95,
-    len = Math.hypot(d / 2, rise);
+  const w = s.d, d = s.w, h = 3.15, b = sub(g, 0, 0, 0, Math.PI / 2);
+  const rise = 1.95, len = Math.hypot(d / 2, rise);
   for (const side of [-1, 1]) {
-    const roofSide = sub(b, 0, h + rise / 2, (side * d) / 4);
-    roofSide.rotation.x = side * Math.atan2(rise, d / 2);
+    const roofSide = slopeRoof(b, d, h, rise, side);
     box(roofSide, 0, 0, 0, w + 0.36, 0.14, len + 0.28, roof);
     box(b, 0, h - 0.14, side * (d / 2 - 0.14), w, 0.21, 0.17, wood);
   }
@@ -62,16 +44,14 @@ function playShelter(s, g, base) {
   }
 }
 function service(s, g) {
-  const w = Math.max(s.w, s.d),
-    d = Math.min(s.w, s.d);
+  const w = Math.max(s.w, s.d), d = Math.min(s.w, s.d);
   const b = s.d > s.w ? sub(g, 0, 0, 0, Math.PI / 2) : g;
   const floors = [104, 111, 152].includes(s.id) ? 2 : 1;
   const h = s.id === 152 ? 6.18 : s.id === 103 ? 3.79 : s.h;
   const rise = Math.min(2.6, d * (s.style === "shed" ? 0.23 : 0.35));
   wing(b, w, d, h, rise);
   const count = Math.max(1, Math.round(w / (s.id === 152 ? 3.25 : 4.3)));
-  for (const side of [-1, 1]) {
-    const f = wallFace(b, d, side);
+  for (const [f, side] of walls(b, d)) {
     for (const [i, x] of bays(count, w * 0.97).entries()) {
       const frontDoor = side === 1 && i === Math.floor(count / 2);
       if (frontDoor)
@@ -90,20 +70,16 @@ function service(s, g) {
     if (floors === 2) belt(f, w, h / 2);
   }
   if (d > 3.8) {
-    for (const side of [-1, 1]) {
-      const f = endFace(b, w, d, side);
+    for (const [f] of ends(b, w, d)) {
       for (const x of bays(d > 7 ? 2 : 1, d * 0.85)) lights(f, x, 0.83, 1.22, 1.36, 2);
       if (floors === 2) lights(f, 0, h * 0.58, 1.28, 1.38, 2);
     }
   }
 }
 function infirmary(s, g) {
-  const { w, d } = s,
-    h = 5.98,
-    rise = 3.27;
+  const { w, d } = s, h = 5.98, rise = 3.27;
   wing(g, w, d, h, rise);
-  for (const side of [-1, 1]) {
-    const f = wallFace(g, d, side);
+  for (const [f, side] of walls(g, d)) {
     for (const [i, x] of bays(4, w * 0.94).entries()) {
       if (side === 1 && i === 2) timberDoor(f, x, 0.32, 1.28, 2.19);
       else lights(f, x, 0.73, 1.51, 1.71, 2);
@@ -113,8 +89,7 @@ function infirmary(s, g) {
     belt(f, w, 3.16, darkStone);
     for (const x of [-w * 0.24, w * 0.24]) dormer(f, x, 1.49, h, (2 * rise) / d, 1.14, 0.71, 0.71);
   }
-  for (const side of [-1, 1]) {
-    const f = endFace(g, w, d, side);
+  for (const [f] of ends(g, w, d)) {
     belt(f, d, 2.95);
     belt(f, d, h - 0.18);
     for (const x of bays(3, d * 0.87)) for (const y of [0.75, 3.48]) lights(f, x, y, 1.59, 1.67, 2);
@@ -122,9 +97,7 @@ function infirmary(s, g) {
   }
 }
 function virginia(s, g) {
-  const { w, d } = s,
-    h = 5.28,
-    rise = 2.92;
+  const { w, d } = s, h = 5.28, rise = 2.92;
   wing(g, w, d, h, rise);
   const f = wallFace(g, d, 1);
   for (const [fraction, width, extra] of [
@@ -137,8 +110,7 @@ function virginia(s, g) {
     lights(bay, 0, h + extra + 0.15, width * 0.28, 1.02, 1);
     if (fraction < 0) {
       box(bay, 0, 2.93, 0.44, width * 0.89, 0.18, 0.95, stone);
-      for (const x of bays(10, width * 0.88)) box(bay, x, 3.21, 0.84, 0.08, 0.54, 0.1, stone);
-      box(bay, 0, 3.51, 0.84, width * 0.9, 0.1, 0.16, stone);
+      balustrade(bay, 0.84, 10, width * 0.88, [3.21, 0.08, 0.54, 0.1], [3.51, width * 0.9, 0.1, 0.16]);
     }
   }
   for (const x of [-w * 0.386, w * 0.37]) {
@@ -154,35 +126,24 @@ function virginia(s, g) {
 let greyMasonry;
 function greyBrick() {
   if (greyMasonry) return greyMasonry;
-  const original = brick.map.image,
-    c = canvas(original.width, original.height),
-    ctx = c.getContext("2d");
+  const original = brick.map.image, c = canvas(original.width, original.height), ctx = c.getContext("2d");
   ctx.drawImage(original, 0, 0);
-  const pixels = ctx.getImageData(0, 0, c.width, c.height);
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    const y = pixels.data[i] * 0.32 + pixels.data[i + 1] * 0.5 + pixels.data[i + 2] * 0.18;
-    pixels.data[i] = y * 0.91 + 5;
-    pixels.data[i + 1] = y * 0.93 + 7;
-    pixels.data[i + 2] = y * 0.93 + 7;
-  }
-  ctx.putImageData(pixels, 0, 0);
+  recolorCanvas(ctx, (data, i) => {
+    const luma = data[i] * 0.32 + data[i + 1] * 0.5 + data[i + 2] * 0.18;
+    data[i] = luma * 0.91 + 5;
+    data[i + 1] = data[i + 2] = luma * 0.93 + 7;
+  });
   greyMasonry = brick.clone();
   greyMasonry.map = texture(c);
   greyMasonry.map.repeat.copy(brick.map.repeat);
   return greyMasonry;
 }
 function presidentsHouse(s, g, base, parts) {
-  const [south, north] = parts,
-    w = s.d,
-    depth = north.w,
-    cx = s.w / 2 - depth / 2,
-    h = 5.45,
-    rise = 2.55;
+  const [south, north] = parts, w = s.d, depth = north.w, cx = s.w / 2 - depth / 2, h = 5.45, rise = 2.55;
   const core = sub(g, cx, 0, 0, Math.PI / 2);
   wing(core, w, depth, h, rise);
   boxedSite(s, cx, 0, depth, w, h + rise, base);
-  const extra = south.w - depth,
-    ex = cx - (depth + extra) / 2;
+  const extra = south.w - depth, ex = cx - (depth + extra) / 2;
   const back = sub(g, ex, 0, south.z, Math.PI / 2);
   wing(back, south.d, extra, 3.14, 0.87);
   boxedSite(s, ex, south.z, extra, south.d, 4, base);
@@ -201,10 +162,7 @@ function presidentsHouse(s, g, base, parts) {
   residentialEnds(core, w, depth, h, rise, 2);
 }
 function cottagePorch(face, x) {
-  const p = sub(face, x, 0, 0),
-    eave = 2.34,
-    width = 2.04,
-    depth = 1.38;
+  const p = sub(face, x, 0, 0), eave = 2.34, width = 2.04, depth = 1.38;
   const roofFace = frontGable(p, 0, depth, width, eave - 0.14, eave, 0.62, depth + 0.12);
   for (const sign of [-1, 1]) box(roofFace, sign * 0.84, eave / 2, 0, 0.14, eave, 0.14, wood);
   timberDoor(p, 0, 0.31, 1.07, 1.87);
@@ -230,39 +188,25 @@ function cottage(s, g, base) {
     const longest = Math.max(p.w, p.d),
       depth = Math.min(p.w, p.d),
       turn = (p.d > p.w ? Math.PI / 2 : 0) + tilt;
+    const hitsPart = (x, z) => parts.some(other => other !== p
+      && Math.abs(other.x - x) < other.w / 2 + 0.04 && Math.abs(other.z - z) < other.d / 2 + 0.04);
     const body = sub(g, p.x, 0, p.z, turn);
     const full = i === 0 || (depth > 2.65 && longest > 4 && !doubleHouse && s.id !== 209);
     const h = full ? s.h : i === 1 && doubleHouse ? 4.45 : 2.61;
     const rise = Math.min(full ? 3.25 : 1.66, depth * (photoCottage ? 0.52 : 0.37));
     wing(body, longest, depth, h, rise);
     solid(s, s.x + p.x, s.z + p.z, p.w, p.d, h + rise, base, tilt);
-    for (const side of [-1, 1]) {
-      const f = wallFace(body, depth, side);
+    for (const [f, side] of walls(body, depth)) {
       const count = Math.max(1, Math.round(longest / 2.91));
       for (const [j, x] of bays(count, longest * 0.94).entries()) {
         const localX = p.x + Math.cos(turn) * x + Math.sin(turn) * side * (depth / 2 + 0.26);
         const localZ = p.z - Math.sin(turn) * x + Math.cos(turn) * side * (depth / 2 + 0.26);
-        if (
-          parts.some(
-            (o, k) =>
-              i !== k &&
-              Math.abs(o.x - localX) < o.w / 2 + 0.04 &&
-              Math.abs(o.z - localZ) < o.d / 2 + 0.04,
-          )
-        )
-          continue;
+        if (hitsPart(localX, localZ)) continue;
         const door = side === 1 && i === 0 && j === Math.floor(count / 2);
         if (door) {
           if (!photoCottage) timberDoor(f, x, 0.31, 1.14, 1.99);
         } else
-          lights(
-            f,
-            x,
-            0.8,
-            Math.min(1.68, (longest / count) * 0.6),
-            Math.min(1.47, h * 0.42),
-            full ? 2 : 1,
-          );
+          lights(f, x, 0.8, Math.min(1.68, (longest / count) * 0.6), Math.min(1.47, h * 0.42), full ? 2 : 1);
         if (h > 4.3)
           lights(f, x, h * 0.57, Math.min(1.61, (longest / count) * 0.57), Math.min(1.51, h * 0.3), 2);
       }
@@ -272,14 +216,12 @@ function cottage(s, g, base) {
       }
       if (i !== 0) continue;
       if (photoCottage && side === 1) {
-        const width = Math.min(3.25, longest * 0.44),
-          x = longest * 0.19;
+        const width = Math.min(3.25, longest * 0.44), x = longest * 0.19;
         const bay = frontGable(f, x, 0.36, width, 0, h + 0.12, 1.79, 3.22);
         for (const y of [0.79, h * 0.57]) lights(bay, 0, y, width * 0.67, 1.48, 2);
         lights(bay, 0, h + 0.15, 0.8, 0.94, 1);
         if (s.id === 210) {
-          const chimneyX = -longest * 0.075,
-            top = h + rise + 1.08;
+          const chimneyX = -longest * 0.075, top = h + rise + 1.08;
           box(f, chimneyX, top / 2, 0.12, 0.84, top, 0.61, brick);
           box(f, chimneyX, top - 0.12, 0.12, 1.02, 0.22, 0.79, darkStone);
           dormer(f, -longest * 0.32, 1.61, h, (2 * rise) / depth, 1.02, 0.89, 0.22, 1);
@@ -297,16 +239,10 @@ function cottage(s, g, base) {
         dormer(f, 0, 2.03, h, (2 * rise) / depth, 0.98, 0.82, 0.37, 2);
       }
     }
-    for (const side of [-1, 1]) {
-      const f = endFace(body, longest, depth, side);
+    for (const [f, side] of ends(body, longest, depth)) {
       const wx = p.x + Math.cos(turn) * side * (longest / 2 + 0.26),
         wz = p.z - Math.sin(turn) * side * (longest / 2 + 0.26);
-      if (
-        parts.some(
-          (o, k) => i !== k && Math.abs(o.x - wx) < o.w / 2 + 0.04 && Math.abs(o.z - wz) < o.d / 2 + 0.04,
-        )
-      )
-        continue;
+      if (hitsPart(wx, wz)) continue;
       for (const x of bays(depth > 4.4 ? 2 : 1, depth * 0.83)) {
         lights(f, x, 0.79, Math.min(depth * 0.32, 1.25), Math.min(1.44, h * 0.45), 2);
         if (h > 4.3) lights(f, x, h * 0.57, Math.min(depth * 0.3, 1.24), 1.32, 2);
@@ -322,63 +258,24 @@ function cottage(s, g, base) {
     });
   }
 }
+function swimmingPool(s, g) {
+  box(g, 0, 0.1, 0, s.w, 0.2, s.d, darkStone);
+  box(g, 0, 0.21, 0, s.w - 0.75, 0.038, s.d - 0.75, std(0x597f7c, { roughness: 0.23 }));
+}
+const compoundBuildings = { science: scienceHall, library, gym: haskellGym, edmands };
+const openBuildings = { 105: playShelter, 131: treat };
+const simpleBuildings = {
+  101: infirmary, 112: academy, 113: academy, 114: musicHall, 133: greenhouse,
+  154: makeTower, 162: swimmingPool, 163: eastHall, 166: breaker, 167: evanston, 168: diningHall,
+};
 function buildSite(s, root) {
   if (landmarkModels.has(s.id)) return placeLandmark(s, root);
-  const base = groundY(s.x, s.z),
-    g = sub(root, s.x, base, s.z);
-  g.userData.site = s;
-  // Compound and open buildings register their individual occupied parts.
-  switch (s.style) {
-    case "science":
-      return scienceHall(s, g, base);
-    case "library":
-      return library(s, g, base);
-    case "gym":
-      return haskellGym(s, g, base);
-    case "edmands":
-      return edmands(s, g, base);
-  }
-  switch (s.id) {
-    case 101:
-      infirmary(s, g);
-      break;
-    case 105:
-      return playShelter(s, g, base);
-    case 112:
-    case 113:
-      academy(s, g);
-      break;
-    case 114:
-      musicHall(s, g);
-      break;
-    case 131:
-      return treat(s, g, base);
-    case 133:
-      greenhouse(s, g);
-      break;
-    case 154:
-      makeTower(s, g);
-      break;
-    case 163:
-      eastHall(s, g);
-      break;
-    case 166:
-      breaker(s, g);
-      break;
-    case 167:
-      evanston(s, g);
-      break;
-    case 168:
-      diningHall(s, g);
-      break;
-    case 162: {
-      box(g, 0, 0.1, 0, s.w, 0.2, s.d, darkStone);
-      box(g, 0, 0.21, 0, s.w - 0.75, 0.038, s.d - 0.75, std(0x597f7c, { roughness: 0.23 }));
-      break;
-    }
-    default:
-      if (s.parts) return cottage(s, g, base);
-      service(s, g);
-  }
+  const base = groundY(s.x, s.z), group = sub(root, s.x, base, s.z);
+  group.userData.site = s;
+  const compound = compoundBuildings[s.style] ?? openBuildings[s.id];
+  if (compound) return compound(s, group, base);
+  if (s.parts) return cottage(s, group, base);
+  const build = simpleBuildings[s.id] ?? service;
+  build(s, group);
   boxedSite(s, 0, 0, s.w, s.d, s.h + 1.9, base);
 }

@@ -29,8 +29,7 @@ async function prepareModels() {
         }
         else {
           materials.set(m.name, m);
-          if (m.map) m.map.anisotropy = 8;
-          if (m.normalMap) m.normalMap.anisotropy = 8;
+          for (const map of [m.map, m.normalMap]) if (map) map.anisotropy = 8;
           m.envMapIntensity = m.name.startsWith("Glass") ? 1.25 : 0.33;
           if (m.name.endsWith(" leaves")) prepareLeafMaterial(m);
           if (m.name.endsWith(" bark")) m.onBeforeCompile = individualBranches;
@@ -46,8 +45,8 @@ async function prepareModels() {
         const { species, form, trunkRadius } = node.userData;
         const speciesIndex = treeSpecies.indexOf(species);
         const index = speciesIndex * 3 + form;
-        const wood = node.children.find((o) => o.isMesh && o.material.name.endsWith(" bark"));
-        const leaves = node.children.find((o) => o.isMesh && o.material.name.endsWith(" leaves"));
+        const part = suffix => node.children.find(o => o.isMesh && o.material.name.endsWith(suffix));
+        const wood = part(" bark"), leaves = part(" leaves");
         if (speciesIndex < 0 || !Number.isInteger(form) || form < 0 || form > 2 ||
             arborModels[index] || !wood || !leaves) {
           throw new Error("树种模型或枝架编号无效 " + node.name);
@@ -99,8 +98,7 @@ function prepareLeafMaterial(material) {
 }
 
 function placeLandmark(s, root) {
-  const asset = landmarkModels.get(s.id),
-    base = groundY(s.x, s.z);
+  const asset = landmarkModels.get(s.id), base = groundY(s.x, s.z);
   const group = asset.root.clone(true);
   group.position.set(s.x, base, s.z);
   group.userData.site = s;
@@ -118,18 +116,14 @@ function placeLandmark(s, root) {
 }
 
 function morningReflections(renderer, scene, sun) {
-  const width = 128,
-    height = 64,
-    data = new Float32Array(width * height * 4);
+  const width = 128, height = 64, data = new Float32Array(width * height * 4);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const phi = ((y + 0.5) / height) * Math.PI - Math.PI / 2,
         az = ((x + 0.5) / width - 0.5) * Math.PI * 2;
-      const up = Math.sin(phi),
-        line = Math.cos(phi);
+      const up = Math.sin(phi), line = Math.cos(phi);
       const facing = Math.cos(az) * line * sun.x + up * sun.y + Math.sin(az) * line * sun.z;
-      const haze = Math.pow(1 - Math.abs(up), 4),
-        glow = Math.pow(Math.max(0, facing), 75);
+      const haze = Math.pow(1 - Math.abs(up), 4), glow = Math.pow(Math.max(0, facing), 75);
       const sky =
         up >= 0
           ? [0.29 + 0.37 * haze, 0.48 + 0.3 * haze, 0.63 + 0.17 * haze]

@@ -1,18 +1,13 @@
+function archiveLink(text, href, rel = "noopener") {
+  return Object.assign(document.createElement("a"), { textContent: text, href, target: "_blank", rel });
+}
 function showBirdCredits() {
   const list = document.getElementById("birdCredits");
-  function link(text, url, rel) {
-    const a = document.createElement("a");
-    a.textContent = text;
-    a.href = url;
-    a.target = "_blank";
-    a.rel = rel;
-    return a;
-  }
   for (const clip of campusBirdLibrary) {
     const item = document.createElement("li");
     item.append(clip.species + "（" + clip.location + "） · ",
-      link(clip.credit, clip.observation, "noopener"), " · ",
-      link(clip.license, clip.licenseUrl, "license noopener"));
+      archiveLink(clip.credit, clip.observation), " · ",
+      archiveLink(clip.license, clip.licenseUrl, "license noopener"));
     list.append(item);
   }
 }
@@ -20,11 +15,7 @@ showBirdCredits();
 
 function makeCampusBirdsong(context, output, trees, shrubs) {
   // A walk gets its own sequence, independent of the timing of wind gusts.
-  let seed = Math.floor(Math.random() * 4294967296);
-  function random() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  }
+  const random = lcg(Math.floor(Math.random() * 4294967296));
   const pick = (items) => items[Math.floor(random() * items.length)];
   const clips = new Map(), lastClip = new Map();
   let lastLead, nextGroup = 0, nextThird = 12, nextDove = 8;

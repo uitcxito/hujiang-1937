@@ -24,16 +24,14 @@ function riverSoundProfile(x, z) {
   const red = T.MathUtils.clamp(depth(2), Math.min(12, blue * 0.65), blue);
   const garden = Math.min(34.9033, bank + (red - bank) * 0.55);
   const middle = (red + blue) / 2;
-  const between = (near, far, nearGain, farGain) =>
-    T.MathUtils.lerp(nearGain, farGain, T.MathUtils.smoothstep(d, near, far));
-  // Linear amplitudes for the approved bank, garden (−12 dB), red line
-  // (−14 dB), midpoint (−18 dB) and blue line (silence).
-  let level;
-  if (d <= bank) level = 1;
-  else if (d < garden) level = between(bank, garden, 1, 0.251189);
-  else if (d < red) level = between(garden, red, 0.251189, 0.199526);
-  else if (d < middle) level = between(red, middle, 0.199526, 0.125893);
-  else level = between(middle, blue, 0.125893, 0);
+  // Approved reference stations, ordered inland from the bank.
+  const stations = [[bank, 1], [garden, 0.251189], [red, 0.199526], [middle, 0.125893], [blue, 0]];
+  let level = 1;
+  if (d > bank) {
+    const far = stations.findIndex(([distance]) => d < distance);
+    const [left, nearGain] = stations[far - 1], [right, farGain] = stations[far];
+    level = T.MathUtils.lerp(nearGain, farGain, T.MathUtils.smoothstep(d, left, right));
+  }
   return { level, bankMix: T.MathUtils.smoothstep(d, garden, red) };
 }
 

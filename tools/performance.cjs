@@ -3,9 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { parseArgs } = require("node:util");
-const { pathToFileURL } = require("node:url");
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
-const { pose, poses } = require("./art-review.cjs");
+const { launchBrowser, openCampus, watchErrors, captureViews } = require("./browser.cjs");
 
 const routes = ["gate-walk", "grove-turn", "drone-flight", "aerial-orbit"];
 const durationMs = 8500;
@@ -166,17 +164,17 @@ async function runRoute(page, name) {
     const turn = displacement(sample.to.direction, sample.from.direction);
     if ((turning && turn < 0.1) || (!turning && travel < 8))
       throw Error("The normal input handlers did not move the camera on " + name);
-    const intervals = [], rafIntervals = [], grass = [], shadows = [];
     const { frames } = sample;
     if (frames.some(frame => !Number.isFinite(frame.raf)))
       throw Error("A measured scene draw occurred outside an animation callback");
-    for (let i = 1; i < frames.length; i++) {
-      const frame = frames[i], ms = frame.at - frames[i - 1].at;
-      intervals.push(ms);
-      rafIntervals.push(frame.raf - frames[i - 1].raf);
-      if (frame.grass) grass.push({ cpuMs: frame.grass.cpuMs, frameMs: ms, cell: frame.grass.cell });
-      if (frame.shadowMs !== null) shadows.push({ cpuMs: frame.shadowMs, frameMs: ms });
-    }
+    const timed = frames.slice(1).map((frame, i) => ({
+      frame, frameMs: frame.at - frames[i].at, rafMs: frame.raf - frames[i].raf,
+    }));
+    const intervals = timed.map(row => row.frameMs), rafIntervals = timed.map(row => row.rafMs);
+    const grass = timed.filter(row => row.frame.grass)
+      .map(({ frame, frameMs }) => ({ ...frame.grass, frameMs }));
+    const shadows = timed.filter(row => row.frame.shadowMs !== null)
+      .map(({ frame, frameMs }) => ({ cpuMs: frame.shadowMs, frameMs }));
     const frameMs = stats(intervals);
     const events = list => ({
       count: list.length, cpuMs: stats(list.map(e => e.cpuMs)), frameMs: stats(list.map(e => e.frameMs)),
@@ -197,28 +195,20 @@ async function main() {
     dpr: { type: "string", default: "2" },
   } });
   if (positionals.length !== 1)
-    throw Error("Usage: node tools/performance.cjs <page.html> [--output results.json] [--screenshots folder] [--rounds 3]");
+    throw Error("Usage: node tools/performance.cjs <page.html> [--output results.json] " +
+      "[--screenshots folder] [--rounds 3]");
   const rounds = Number(values.rounds), dpr = Number(values.dpr);
   const viewport = { width: Number(values.width), height: Number(values.height) };
-  if (![rounds, viewport.width, viewport.height].every(n => Number.isInteger(n) && n > 0) || !(dpr > 0 && Number.isFinite(dpr)))
+  const positiveInteger = value => Number.isInteger(value) && value > 0;
+  if (![rounds, viewport.width, viewport.height].every(positiveInteger) || !Number.isFinite(dpr) || dpr <= 0)
     throw Error("Use positive dimensions, device scale and integer rounds");
-  const args = process.env.CAMPUS_ADAPTER ? ["--use-angle=d3d11", "--use-adapter-luid=" + process.env.CAMPUS_ADAPTER] : [];
-  const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined, args });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ offline: true, viewport, deviceScaleFactor: dpr });
-    const errors = [];
-    page.on("pageerror", err => errors.push(err.message));
-    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    const errors = watchErrors(page);
     await page.addInitScript(markAnimationFrames);
     await page.addInitScript(instrumentGrass);
-    await page.goto(pathToFileURL(path.resolve(positionals[0])).href);
-    await page.waitForFunction(() => window.hujiang, null, { timeout: 120000 });
-    await page.keyboard.press("Escape");
-    await page.evaluate(() => {
-      const quality = document.getElementById("quality");
-      quality.value = "2";
-      quality.dispatchEvent(new Event("change"));
-    });
+    await openCampus(page, positionals[0], 120000);
     await page.evaluate(installSampler);
     const graphics = await page.evaluate(() => {
       const { renderer } = hujiang, gl = renderer.getContext();
@@ -229,17 +219,14 @@ async function main() {
     });
     const report = {
       browser: browser.version(), viewport, graphics, durationMs, warmupMs,
-      timing: "frameMs measures consecutive main renderer.render returns. renderedRafMs uses browser animation timestamps of those same draws. Event CPU durations include driver submission.",
+      timing: "frameMs measures consecutive main renderer.render returns. " +
+        "renderedRafMs uses browser animation timestamps of those same draws. " +
+        "Event CPU durations include driver submission.",
       rounds: [],
     };
     if (values.screenshots) {
       fs.mkdirSync(values.screenshots, { recursive: true });
-      const hidden = await page.addStyleTag({ content: "body > :not(#view), #pins {visibility:hidden!important}" });
-      for (const name of Object.keys(poses)) {
-        await pose(page, name);
-        await page.screenshot({ path: path.join(values.screenshots, name + ".png") });
-      }
-      await hidden.evaluate(node => node.remove());
+      await captureViews(page, values.screenshots, "png");
     }
     for (let round = 1; round <= rounds; round++) {
       const runs = {};

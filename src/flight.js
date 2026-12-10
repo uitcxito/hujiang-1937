@@ -48,16 +48,16 @@ function makeFlightSpace(architecture, trees, landmarks) {
     const i = (Math.floor(z) - bounds.min.y) * width + Math.floor(x) - bounds.min.x;
     return Math.max(flightSurface(x, z) + 1.5, heights[i] + 0.75);
   }
-  const ceiling = 360;
+  const altitude = (p, dy = 0) => T.MathUtils.clamp(p.y + dy, floor(p.x, p.z), 360);
   function constrain(p) {
     p.x = T.MathUtils.clamp(p.x, bounds.min.x, bounds.max.x);
     p.z = T.MathUtils.clamp(p.z, bounds.min.y, bounds.max.y);
-    p.y = T.MathUtils.clamp(p.y, floor(p.x, p.z), ceiling);
+    p.y = altitude(p);
   }
   function move(p, dx, dy, dz) {
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.5));
     for (let i = 0; i < steps; i++) {
-      p.y = T.MathUtils.clamp(p.y + dy / steps, floor(p.x, p.z), ceiling);
+      p.y = altitude(p, dy / steps);
       const x = T.MathUtils.clamp(p.x + dx / steps, bounds.min.x, bounds.max.x);
       const z = T.MathUtils.clamp(p.z + dz / steps, bounds.min.y, bounds.max.y);
       if (floor(x, p.z) <= p.y + 0.04) p.x = x;

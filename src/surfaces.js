@@ -6,22 +6,15 @@ async function prepareSurfaces() {
       const image = new Image();
       image.src = uri;
       await image.decode();
-      const c = canvas(image.width, image.height),
-        ctx = c.getContext("2d");
+      const c = canvas(image.width, image.height), ctx = c.getContext("2d");
       ctx.drawImage(image, 0, 0);
-      if (key === "brick_wall_001_Diffuse") {
-        const pixels = ctx.getImageData(0, 0, c.width, c.height);
-        for (let i = 0; i < pixels.data.length; i += 4) {
-          const r = pixels.data[i],
-            g = pixels.data[i + 1],
-            b = pixels.data[i + 2],
-            l = 0.35 * r + 0.5 * g + 0.15 * b;
-          pixels.data[i] = r * 0.4 + l * 0.46 + 42;
-          pixels.data[i + 1] = g * 0.49 + l * 0.25 + 20;
-          pixels.data[i + 2] = b * 0.48 + l * 0.23 + 17;
-        }
-        ctx.putImageData(pixels, 0, 0);
-      }
+      if (key === "brick_wall_001_Diffuse") recolorCanvas(ctx, (data, i) => {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const luma = 0.35 * r + 0.5 * g + 0.15 * b;
+        data[i] = r * 0.4 + luma * 0.46 + 42;
+        data[i + 1] = g * 0.49 + luma * 0.25 + 20;
+        data[i + 2] = b * 0.48 + luma * 0.23 + 17;
+      });
       return [key, texture(c, !key.endsWith("nor_gl"))];
     }),
   );

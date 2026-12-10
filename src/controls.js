@@ -54,26 +54,27 @@ function bindCampusControls(screen, actions) {
   }
   for (const id of ["ascend", "descend", "sprint"]) {
     const button = el(id);
+    function hold(key, active) {
+      if (active) heldButtons.set(key, id);
+      else heldButtons.delete(key);
+      updateButtons();
+    }
     button.onpointerdown = (e) => {
       if (e.button !== 0) return;
       button.setPointerCapture(e.pointerId);
-      heldButtons.set(e.pointerId, id);
-      updateButtons();
+      hold(e.pointerId, true);
     };
     button.onpointerup = button.onpointercancel = button.onlostpointercapture = (e) => {
-      heldButtons.delete(e.pointerId);
-      updateButtons();
+      hold(e.pointerId, false);
     };
     button.onkeydown = (e) => {
       if (e.code !== "Space" && e.code !== "Enter") return;
       e.preventDefault();
-      heldButtons.set(button, id);
-      updateButtons();
+      hold(button, true);
     };
     button.onkeyup = button.onblur = (e) => {
       if (e.type === "keyup" && e.code !== "Space" && e.code !== "Enter") return;
-      heldButtons.delete(button);
-      updateButtons();
+      hold(button, false);
     };
   }
   const sceneView = screen.parentElement;
@@ -124,5 +125,5 @@ function bindCampusControls(screen, actions) {
     e.preventDefault();
     actions.zoom(Math.exp(e.deltaY * 0.001));
   }, { passive: false });
-  return { axes, reset, get dragging() { return fingers.size > 0; } };
+  return { axes, reset };
 }

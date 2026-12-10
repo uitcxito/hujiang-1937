@@ -1,17 +1,13 @@
 // Campus teaching, assembly and residential halls, in local coordinates traced from the map.
 function scienceHall(s, g, base) {
-  const { w, d, h } = s,
-    rise = 4.45,
-    slope = (2 * rise) / d;
+  const { w, d, h } = s, rise = 4.45, slope = (2 * rise) / d;
   wing(g, w, d, h, rise);
   boxedSite(s, 0, 0, w, d, h + rise, base);
-  for (const side of [-1, 1]) {
-    const f = wallFace(g, d, side);
+  for (const [f, side] of walls(g, d)) {
     // Two full-height end bays, with the attic windows in their gables.
     for (const end of [-1, 1]) {
       const endBay = frontGable(f, end * w * 0.395, 0.36, w * 0.202, 0, h + 0.6, 2.54, 4.5, true);
-      for (let floor = 0; floor < 3; floor++)
-        lights(endBay, 0, 0.84 + floor * 3.12, w * 0.122, 1.84, 3, true);
+      stories(endBay, 0, 3, 0.84, 3.12, w * 0.122, 1.84, 3, true);
       lights(endBay, 0, h + 0.22, 1.27, 1.37, 2);
     }
     for (const x of [-w * 0.197, 0, w * 0.197]) {
@@ -28,8 +24,7 @@ function scienceHall(s, g, base) {
     }
     belt(f, w, 0.58, darkStone);
   }
-  for (const side of [-1, 1]) {
-    const f = endFace(g, w, d, side);
+  for (const [f] of ends(g, w, d)) {
     gableEdge(f, d, h, rise);
     for (let level = 0; level < 3; level++) {
       const y = 0.84 + 3.12 * level;
@@ -39,9 +34,7 @@ function scienceHall(s, g, base) {
     lights(f, 0, h + 0.38, 2.4, 1.66, 3, true);
     for (const x of [-d * 0.48, d * 0.48]) buttress(f, x, h - 0.22);
   }
-  const front = wallFace(g, d, -1),
-    pw = w * 0.174,
-    pd = 1.92;
+  const front = wallFace(g, d, -1), pw = w * 0.174, pd = 1.92;
   box(front, 0, 0.1, pd / 2, w * 0.35, 0.2, pd + 0.54, darkStone).userData.step = true;
   const door = sub(front, 0, 0, pd);
   recessedEntry(door, pw, 3.64, pd, 2.08, 2.99, 2.05);
@@ -54,14 +47,10 @@ function scienceHall(s, g, base) {
   boxedSite(s, 0, -(d + pd) / 2, pw, pd, 3.9, base);
 }
 function eastHall(s, g) {
-  const w = s.d,
-    d = s.w,
-    h = s.h,
-    rise = 2.74;
+  const w = s.d, d = s.w, h = s.h, rise = 2.74;
   const b = sub(g, 0, 0, 0, Math.PI / 2);
   wing(b, w, d, h, rise);
-  for (const side of [-1, 1]) {
-    const f = wallFace(b, d, side);
+  for (const [f, side] of walls(b, d)) {
     belt(f, w, 2.84);
     belt(f, w, h - 0.16);
     bays(7, w * 0.94).forEach((x, i) => {
@@ -71,8 +60,7 @@ function eastHall(s, g) {
     });
     for (const x of bays(6, w * 0.96)) dormer(f, x, 1.34, h, (2 * rise) / d, 0.88, 0.61, 0.39);
   }
-  for (const side of [-1, 1]) {
-    const f = endFace(b, w, d, side);
+  for (const [f] of ends(b, w, d)) {
     belt(f, d, 2.84);
     belt(f, d, h - 0.14);
     for (const x of [-0.25 * d, 0, 0.25 * d]) lights(f, x, 3.24, 0.9, 1.69, 1);
@@ -81,19 +69,12 @@ function eastHall(s, g) {
   }
 }
 function haskellGym(s, g, base) {
-  const wide = s.w,
-    narrow = 20.4 * SCALE,
-    total = s.d,
-    crossDepth = 18.5 * SCALE;
-  const long = total - crossDepth,
-    hallZ = -crossDepth / 2,
-    crossZ = long / 2;
-  const hall = sub(g, 0, 0, hallZ, Math.PI / 2),
-    h = 6.85;
+  const wide = s.w, narrow = 20.4 * SCALE, total = s.d, crossDepth = 18.5 * SCALE;
+  const long = total - crossDepth, hallZ = -crossDepth / 2, crossZ = long / 2;
+  const hall = sub(g, 0, 0, hallZ, Math.PI / 2), h = 6.85;
   wing(hall, long, narrow, h, 2.82);
   boxedSite(s, 0, hallZ, narrow, long, h + 2.82, base);
-  for (const side of [-1, 1]) {
-    const f = wallFace(hall, narrow, side);
+  for (const [f] of walls(hall, narrow)) {
     belt(f, long, 0.76);
     const span = long - 1.0;
     for (const x of bays(5, span)) {
@@ -115,13 +96,10 @@ function haskellGym(s, g, base) {
     lights(end, x, 4.12, 1.55, 1.86, 2);
   }
   lights(end, 0, 1.25, 1.78, 5.72, 2, true);
-  const cross = sub(g, 0, 0, crossZ),
-    ch = s.h,
-    cr = 3.12;
+  const cross = sub(g, 0, 0, crossZ), ch = s.h, cr = 3.12;
   wing(cross, wide, crossDepth, ch, cr);
   boxedSite(s, 0, crossZ, wide, crossDepth, ch + cr, base);
-  for (const side of [-1, 1]) {
-    const f = endFace(cross, wide, crossDepth, side);
+  for (const [f] of ends(cross, wide, crossDepth)) {
     gableEdge(f, crossDepth, ch, cr);
     for (let level = 0; level < 2; level++) {
       for (const x of [-crossDepth * 0.278, crossDepth * 0.278])
@@ -132,7 +110,7 @@ function haskellGym(s, g, base) {
   }
   const f = wallFace(cross, crossDepth, 1);
   for (const x of [-wide * 0.31, wide * 0.31])
-    for (let level = 0; level < 2; level++) lights(f, x, 1.2 + level * 3.38, wide * 0.22, 1.85, 4, true);
+    stories(f, x, 2, 1.2, 3.38, wide * 0.22, 1.85, 4, true);
   const entry = frontGable(f, 0, 0.73, 3.83, 3.45, ch + 0.18, 1.67, 2.75, true);
   recessedEntry(entry, 3.83, 3.45, 0.72, 2.12, 2.92, 2.32);
   lights(entry, 0, 4.54, 2.39, 1.88, 3, true);
@@ -141,15 +119,11 @@ function haskellGym(s, g, base) {
   steps(entry, 3.9);
 }
 function library(s, g, base) {
-  const { w, d } = s,
-    h = 6.36,
-    rise = 4.18;
+  const { w, d } = s, h = 6.36, rise = 4.18;
   wing(g, w, d, h, rise);
   boxedSite(s, 0, 0, w, d, h + rise, base);
-  for (const side of [-1, 1]) {
-    const f = wallFace(g, d, side);
-    const deep = side === -1 ? 1.56 : 3.36,
-      width = w * 0.3;
+  for (const [f, side] of walls(g, d)) {
+    const deep = side === -1 ? 1.56 : 3.36, width = w * 0.3;
     for (const x of [-w * 0.424, -w * 0.273, w * 0.273, w * 0.424]) {
       lights(f, x, 0.92, 2.1, 1.72, 2, true);
       lights(f, x, 3.68, 2.21, 2.15, 2, true);
@@ -176,8 +150,7 @@ function library(s, g, base) {
     }
     boxedSite(s, 0, (side * (d + deep)) / 2, width, deep, fh, base);
   }
-  for (const side of [-1, 1]) {
-    const f = endFace(g, w, d, side);
+  for (const [f] of ends(g, w, d)) {
     gableEdge(f, d, h, rise);
     for (const x of bays(4, d * 0.88)) {
       lights(f, x, 0.92, 1.53, 1.73, 2);
@@ -189,8 +162,7 @@ function library(s, g, base) {
   }
 }
 function residentialEnds(b, w, d, h, rise, floors) {
-  for (const side of [-1, 1]) {
-    const f = endFace(b, w, d, side);
+  for (const [f] of ends(b, w, d)) {
     gableEdge(f, d, h, rise);
     for (const x of [-d * 0.29, 0, d * 0.29]) {
       for (let k = 0; k < floors; k++)
@@ -200,12 +172,9 @@ function residentialEnds(b, w, d, h, rise, floors) {
   }
 }
 function breaker(s, g) {
-  const { w, d } = s,
-    h = 9.15,
-    rise = 4.26;
+  const { w, d } = s, h = 9.15, rise = 4.26;
   wing(g, w, d, h, rise);
-  for (const side of [-1, 1]) {
-    const f = wallFace(g, d, side);
+  for (const [f, side] of walls(g, d)) {
     belt(f, w, 3.16);
     belt(f, w, 3.42, darkStone);
     belt(f, w, h - 0.18);
@@ -228,8 +197,7 @@ function breaker(s, g) {
       portico(center, 6.03, 2.45, 3.1, [-2.59, -2.14, 2.14, 2.59]);
       for (const x of [-2.59, -2.14, 2.14, 2.59])
         rod(center, new V(x, 0.35, 0.41), new V(x, 3, 0.41), 0.19, 0.16, stone, 10);
-      for (const x of bays(18, 5.73)) box(center, x, 3.71, 2.33, 0.1, 0.56, 0.13, stone);
-      box(center, 0, 4.0, 2.33, 6.03, 0.11, 0.25, stone);
+      balustrade(center, 2.33, 18, 5.73, [3.71, 0.1, 0.56, 0.13], [4.0, 6.03, 0.11, 0.25]);
     } else lights(center, 0, 0.92, 1.5, 1.72, 2);
   }
   residentialEnds(g, w, d, h, rise, 3);
@@ -244,21 +212,18 @@ function oriel(f, x, width, sill, height, levels = 2) {
   box(f, x, sill + height + 0.07, projection / 2, width + 0.22, 0.17, projection + 0.18, stone);
 }
 function evanston(s, g) {
-  const { w, d } = s,
-    h = 9.25,
-    rise = 4.34;
+  const { w, d } = s, h = 9.25, rise = 4.34;
   wing(g, w, d, h, rise);
-  for (const side of [-1, 1]) {
-    const f = wallFace(g, d, side);
+  for (const [f, side] of walls(g, d)) {
     for (const x of bays(9, w * 0.96)) {
       if (Math.abs(x) < 0.1) continue;
-      for (let k = 0; k < 3; k++) lights(f, x, 0.83 + k * 3.01, 1.93, 1.71, 3);
+      stories(f, x, 3, 0.83, 3.01, 1.93, 1.71, 3);
     }
     const entry = frontGable(f, 0, 0.29, 3.75, 0, h + 0.34, 2.7, 4.5, true);
     if (side === 1) {
       arch(entry, 0, 0.4, 1.84, 2.65, true);
       oriel(entry, 0, 2.98, 3.18, 5.67);
-    } else for (let k = 0; k < 3; k++) lights(entry, 0, 0.84 + k * 3.01, 2.13, 1.72, 3);
+    } else stories(entry, 0, 3, 0.84, 3.01, 2.13, 1.72, 3);
     lights(entry, 0, h + 0.29, 1.52, 1.34, 2);
     for (const x of [-0.434, -0.32, -0.215, -0.12, 0.12, 0.215, 0.32, 0.434])
       dormer(f, x * w, Math.abs(x) > 0.4 ? 2.4 : 1.88, h, (rise * 2) / d, 1.46, 1.1, 0.29, 2);
@@ -268,17 +233,12 @@ function evanston(s, g) {
   for (const x of [-0.18 * w, 0.19 * w]) ridgeStack(g, x, 0, h + rise + 0.81);
 }
 function treat(s, g, base) {
-  const w = s.d,
-    d = s.w - 0.98,
-    h = s.h,
-    rise = 4.25,
-    b = sub(g, -0.45, 0, 0, Math.PI / 2);
+  const w = s.d, d = s.w - 0.98, h = s.h, rise = 4.25, b = sub(g, -0.45, 0, 0, Math.PI / 2);
   wing(b, w, d, h, rise);
   boxedSite(s, -0.45, 0, d, w, h + rise, base);
-  for (const side of [-1, 1]) {
-    const f = wallFace(b, d, side);
+  for (const [f, side] of walls(b, d)) {
     for (const x of [-0.29, -0.16, 0.16, 0.29]) {
-      for (let k = 0; k < 4; k++) lights(f, x * w, 0.78 + 3.12 * k, 2.04, 1.82, 3);
+      stories(f, x * w, 4, 0.78, 3.12, 2.04, 1.82, 3);
       dormer(f, x * w, 1.65, h, (2 * rise) / d, 1.24, 1.23, 0.32, 1);
     }
     for (const location of [-0.422, 0, 0.422]) {
@@ -300,31 +260,18 @@ function treat(s, g, base) {
   for (const x of [-w * 0.21, w * 0.22]) ridgeStack(b, x, 0, h + rise + 0.82);
 }
 function academy(s, g) {
-  const { w, d } = s,
-    h = 11.68,
-    rise = 3.71;
+  const { w, d } = s, h = 11.68, rise = 3.71;
   wing(g, w, d, h, rise);
-  for (const side of [-1, 1]) {
-    const f = wallFace(g, d, side);
+  for (const [f, side] of walls(g, d)) {
     for (const x of [-0.302, -0.163, 0.163, 0.302]) {
-      for (let k = 0; k < 4; k++) lights(f, x * w, 0.78 + k * 2.9, 2.47, 1.72, 3);
+      stories(f, x * w, 4, 0.78, 2.9, 2.47, 1.72, 3);
     }
     for (const x of [-0.432 * w, 0, 0.432 * w]) {
-      const bay = frontGable(
-        f,
-        x,
-        0.42,
-        x === 0 ? 4.4 : 3.55,
-        0,
-        h + 0.09,
-        x === 0 ? 2.33 : 1.61,
-        3.86,
-        true,
-      );
+      const bay = frontGable(f, x, 0.42, x === 0 ? 4.4 : 3.55, 0, h + 0.09, x === 0 ? 2.33 : 1.61, 3.86, true);
       if (x === 0 && side === 1) {
         arch(bay, 0, 0.35, 1.84, 2.25, true, false);
         oriel(bay, 0, 2.98, 2.95, 8.16, 3);
-      } else for (let k = 0; k < 4; k++) lights(bay, 0, 0.78 + k * 2.9, 1.66, 1.72, 2);
+      } else stories(bay, 0, 4, 0.78, 2.9, 1.66, 1.72, 2);
       if (x === 0) lights(bay, 0, h + 0.22, 1.14, 1.18, 2);
     }
     belt(f, w, 0.56, darkStone);
@@ -333,8 +280,7 @@ function academy(s, g) {
   ridgeStack(g, -w * 0.23, 0, h + rise + 0.91);
 }
 function makeTower(s, g) {
-  const { w, h } = s,
-    shoulder = h * 0.685;
+  const { w, h } = s, shoulder = h * 0.685;
   box(g, 0, shoulder / 2, 0, w, shoulder, w, brick);
   box(g, 0, (h + shoulder) / 2, 0, w, h - shoulder, w, std(0xb9aa9a));
   box(g, 0, 0.25, 0, w + 0.38, 0.5, w + 0.38, stone);
@@ -349,14 +295,9 @@ function makeTower(s, g) {
 }
 
 function musicHall(s, g) {
-  const w = s.d,
-    d = s.w,
-    h = 6.1,
-    rise = 4.35,
-    b = sub(g, 0, 0, 0, Math.PI / 2);
+  const w = s.d, d = s.w, h = 6.1, rise = 4.35, b = sub(g, 0, 0, 0, Math.PI / 2);
   wing(b, w, d, h, rise);
-  for (const side of [-1, 1]) {
-    const f = wallFace(b, d, side);
+  for (const [f, side] of walls(b, d)) {
     belt(f, w, 3.07);
     for (const x of bays(5, w * 0.95)) {
       if (side === -1 && Math.abs(x) < 0.1) continue;
@@ -371,8 +312,7 @@ function musicHall(s, g) {
       steps(entry, 3.46);
     }
   }
-  for (const side of [-1, 1]) {
-    const f = endFace(b, w, d, side);
+  for (const [f, side] of ends(b, w, d)) {
     gableEdge(f, d, h, rise);
     lights(f, 0, 3.6, 4.09, 2.76, 4, true);
     if (side === -1) {
@@ -400,17 +340,11 @@ function musicHall(s, g) {
 }
 function edmands(s, g, base) {
   // The period footprint is cruciform. The short front break and the long rear projection differ in depth.
-  const { w, d } = s,
-    h = 6.5,
-    bodyDepth = d * 0.5,
-    cz = -d * 0.08;
+  const { w, d } = s, h = 6.5, bodyDepth = d * 0.5, cz = -d * 0.08;
   const core = sub(g, 0, 0, cz);
   wing(core, w, bodyDepth, h, 4.14);
   boxedSite(s, 0, cz, w, bodyDepth, h + 4.14, base);
-  const front = wallFace(core, bodyDepth, -1),
-    deep = d * 0.17,
-    width = w * 0.29,
-    top = h + 1.76;
+  const front = wallFace(core, bodyDepth, -1), deep = d * 0.17, width = w * 0.29, top = h + 1.76;
   for (const x of [-0.42, -0.31, -0.195, 0.195, 0.31, 0.42]) {
     for (const y of [0.97, 3.86]) lights(front, x * w, y, 1.12, 1.81, 2, true);
   }
@@ -431,17 +365,14 @@ function edmands(s, g, base) {
   }
   steps(entry, 3.47);
   boxedSite(s, 0, cz - (bodyDepth + deep) / 2, width, deep, top, base);
-  const rearD = d / 2 - (cz + bodyDepth / 2),
-    rz = cz + bodyDepth / 2 + rearD / 2,
-    rearW = w * 0.285;
+  const rearD = d / 2 - (cz + bodyDepth / 2), rz = cz + bodyDepth / 2 + rearD / 2, rearW = w * 0.285;
   const tail = sub(g, 0, 0, rz, Math.PI / 2);
   wing(tail, rearD, rearW, h - 0.81, 2.5);
   boxedSite(s, 0, rz, rearW, rearD, h + 1.69, base);
   for (const side of [-1, 1])
     for (const x of bays(3, rearD))
       for (const y of [0.93, 3.53]) lights(wallFace(tail, rearW, side), x, y, 1.48, 1.36, 2);
-  for (const side of [-1, 1]) {
-    const f = endFace(core, w, bodyDepth, side);
+  for (const [f] of ends(core, w, bodyDepth)) {
     gableEdge(f, bodyDepth, h, 4.14);
     for (const x of bays(4, bodyDepth * 0.91))
       for (const y of [0.91, 3.75]) lights(f, x, y, 1.46, 1.77, 2, true);
@@ -449,12 +380,9 @@ function edmands(s, g, base) {
   }
 }
 function diningHall(s, g) {
-  const { w, d } = s,
-    h = 5.87,
-    rise = 2.81;
+  const { w, d } = s, h = 5.87, rise = 2.81;
   wing(g, w, d, h, rise);
-  for (const side of [-1, 1]) {
-    const f = wallFace(g, d, side);
+  for (const [f, side] of walls(g, d)) {
     box(f, 0, h - 0.49, 0.035, w, 0.66, 0.095, stone);
     belt(f, w, h - 0.84, darkStone);
     belt(f, w, 3.13);

@@ -5,22 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>沪江大学 · 校园源码漫游</title>
 
-  <!-- Google Fonts: Bricolage Grotesque · DM Sans · JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700;12..96,800&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400;1,9..40,500&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="styles.css">
 
-  <!--
-    CUSTOMIZE PER COURSE — change only the three accent variables below.
-    Options:
-      vermillion  #D94F30 / #C4432A / #FDEEE9 / #E8836C  (default)
-      coral       #E06B56 / #C85A47 / #FDECEA / #E89585
-      teal        #2A7B9B / #1F6280 / #E4F2F7 / #5A9DB8
-      amber       #D4A843 / #BF9530 / #FDF5E0 / #E0C070
-      forest      #2D8B55 / #226B41 / #E8F5EE / #5AAD7A
-  -->
   <style>
     :root {
       --color-accent:       #C4432A;
@@ -39,13 +29,7 @@
     <div class="nav-inner">
       <span class="nav-title">沪江大学 · 校园源码漫游</span>
       <div class="nav-dots" id="nav-dots" role="group" aria-label="课程目录">
-        <!--
-          One <button> per module. Replace MODULE_N_NAME with the actual module title.
 
-          <button class="nav-dot" data-target="module-1" data-tooltip="MODULE_1_NAME" role="tab" aria-label="Module 1: MODULE_1_NAME"></button>
-          <button class="nav-dot" data-target="module-2" data-tooltip="MODULE_2_NAME" role="tab" aria-label="Module 2: MODULE_2_NAME"></button>
-          ...
-        -->
         <button class="nav-dot" data-target="module-1" data-tooltip="在导览里找到水塔" aria-label="第1课　在导览里找到水塔"></button>
         <button class="nav-dot" data-target="module-2" data-tooltip="让老图上的一点落地" aria-label="第2课　让老图上的一点落地"></button>
         <button class="nav-dot" data-target="module-3" data-tooltip="把水塔一层层搭起来" aria-label="第3课　把水塔一层层搭起来"></button>
@@ -57,7 +41,7 @@
   </nav>
 
   <main id="main">
-    <!-- modules/*.html content is assembled here by build.sh -->
+
 <section class="module" id="module-1" style="background:var(--color-bg)">
   <div class="module-content">
     <header class="module-header"><span style="font-weight:700;letter-spacing:.14em;color:var(--color-accent)">校园源码漫游　/　01</span>
@@ -100,7 +84,7 @@
     <section class="screen">
       <h2 class="screen-heading">卡片上的两种说法</h2>
       <div class="translation-block">
-        <div class="translation-code"><span class="translation-label">src/explore.js · 236–240</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>    el(&quot;placeTitle&quot;).textContent = s.name;
+        <div class="translation-code"><span class="translation-label">src/explore.js · card</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>    el(&quot;placeTitle&quot;).textContent = s.name;
     el(&quot;placeStory&quot;).textContent = s.story;
     <span class="code-keyword">const</span> record = s.record;
     el(&quot;evidence&quot;).textContent = record.observed;
@@ -120,7 +104,7 @@
     <section class="screen">
       <h2 class="screen-heading">换个情境试试</h2>
       <div class="quiz-container" id="quiz-1-0">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="筛选和取景已经找到水塔。沿卡片的数据来源回查编号，可以缩小文字错配的范围。" data-explanation-wrong="筛选和取景已经找到水塔。沿卡片的数据来源回查编号，可以缩小文字错配的范围。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="筛选和取景已经找到水塔。沿卡片的数据来源回查编号，可以缩小文字错配的范围。">
           <h3 class="quiz-question">能搜到水塔，取景也正确，但“复原推定”显示了别栋建筑的文字。先查哪里？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>列表按名称筛选的条件</button>
@@ -132,7 +116,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-1-0')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-1-0')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-1-1">
-        <div class="quiz-question-block" data-correct="0" data-explanation-right="搜索会一起检查名称和别名，观察距离只在选中结果后参与取景。" data-explanation-wrong="搜索会一起检查名称和别名，观察距离只在选中结果后参与取景。">
+        <div class="quiz-question-block" data-correct="0" data-explanation-right="搜索会一起检查名称和别名，观察距离只在选中结果后参与取景。">
           <h3 class="quiz-question">用旧称搜不到一栋楼，输入现名就能定位。优先核对什么？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>地点的别名列表</button>
@@ -144,7 +128,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-1-1')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-1-1')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-1-2">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="截图呈现了复原者的颜色选择。要把推定升级为依据，需要独立史料。" data-explanation-wrong="截图呈现了复原者的颜色选择。要把推定升级为依据，需要独立史料。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="截图呈现了复原者的颜色选择。要把推定升级为依据，需要独立史料。">
           <h3 class="quiz-question">想确认水塔的确切颜色，哪项证据更合适？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>模型截图</button>
@@ -187,7 +171,7 @@
     <section class="screen">
       <h2 class="screen-heading">读懂两次减法</h2>
       <div class="translation-block">
-        <div class="translation-code"><span class="translation-label">src/atlas.js · 5–8</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code><span class="code-keyword">const</span> SCALE = 0.4826;
+        <div class="translation-code"><span class="translation-label">src/atlas.js · point</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code><span class="code-keyword">const</span> SCALE = 0.4826;
 <span class="code-keyword">function</span> point(u, v) {
   <span class="code-keyword">return</span> [(u - 780) * SCALE, (v - 370) * SCALE];
 }</code></pre>
@@ -206,7 +190,7 @@
     <section class="screen">
       <h2 class="screen-heading">换个情境试试</h2>
       <div class="quiz-container" id="quiz-2-0">
-        <div class="quiz-question-block" data-correct="0" data-explanation-right="像素数乘每像素的米数，20 × 0.4826 约为 9.65。" data-explanation-wrong="像素数乘每像素的米数，20 × 0.4826 约为 9.65。">
+        <div class="quiz-question-block" data-correct="0" data-explanation-right="像素数乘每像素的米数，20 × 0.4826 约为 9.65。">
           <h3 class="quiz-question">图上两栋楼相距 20 像素，场景里应相距多远？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>约 9.65 米</button>
@@ -218,7 +202,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-2-0')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-2-0')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-2-1">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="一个地点偏移时先检查局部输入。全局比例会同时影响许多地点。" data-explanation-wrong="一个地点偏移时先检查局部输入。全局比例会同时影响许多地点。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="一个地点偏移时先检查局部输入。全局比例会同时影响许多地点。">
           <h3 class="quiz-question">只有水塔偏东，跑道和邻楼都对得上。先核对哪项？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>全校园的比例</button>
@@ -230,7 +214,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-2-1')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-2-1')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-2-2">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="图纸的向下方向对应 Z 增大。塔高需要单独给出。" data-explanation-wrong="图纸的向下方向对应 Z 增大。塔高需要单独给出。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="图纸的向下方向对应 Z 增大。塔高需要单独给出。">
           <h3 class="quiz-question">沿图纸直向下走十个像素，哪个量增大？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>表示高度的 Y</button>
@@ -265,7 +249,7 @@
     <section class="screen">
       <h2 class="screen-heading">积木放在中心点</h2>
       <div class="translation-block">
-        <div class="translation-code"><span class="translation-label">src/halls.js · 441–446</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code><span class="code-keyword">function</span> makeTower(s, g) {
+        <div class="translation-code"><span class="translation-label">src/halls.js · makeTower</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code><span class="code-keyword">function</span> makeTower(s, g) {
   <span class="code-keyword">const</span> { w, h } = s,
     shoulder = h * 0.685;
   box(g, 0, shoulder / 2, 0, w, shoulder, w, brick);
@@ -291,7 +275,7 @@
     <section class="screen">
       <h2 class="screen-heading">换个情境试试</h2>
       <div class="quiz-container" id="quiz-3-0">
-        <div class="quiz-question-block" data-correct="0" data-explanation-right="门属于重复搭建的墙面。是否只在某一面建门由循环内的条件控制。" data-explanation-wrong="门属于重复搭建的墙面。是否只在某一面建门由循环内的条件控制。">
+        <div class="quiz-question-block" data-correct="0" data-explanation-right="门属于重复搭建的墙面。是否只在某一面建门由循环内的条件控制。">
           <h3 class="quiz-question">水塔在正确位置，但所有立面都多了一扇门。先查哪里？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>放置门时对墙面序号的判断</button>
@@ -303,7 +287,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-3-0')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-3-0')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-3-1">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="下段缩短，上段随之变长。上下两段共用的塔顶高度仍由 h 决定。" data-explanation-wrong="下段缩短，上段随之变长。上下两段共用的塔顶高度仍由 h 决定。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="下段缩短，上段随之变长。上下两段共用的塔顶高度仍由 h 决定。">
           <h3 class="quiz-question">希望浅色水箱占比更大，但总塔高不变。该改什么？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>提高地点记录的塔高</button>
@@ -315,7 +299,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-3-1')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-3-1')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-3-2">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="方块按中心摆放。两段接缝取决于各自的中心位置和半高。" data-explanation-wrong="方块按中心摆放。两段接缝取决于各自的中心位置和半高。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="方块按中心摆放。两段接缝取决于各自的中心位置和半高。">
           <h3 class="quiz-question">抬高砖身后，中间出现一条空缝。先比对哪两个量？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>基座颜色与砖墙颜色</button>
@@ -344,7 +328,7 @@
     <section class="screen">
       <h2 class="screen-heading">哪条下限更高？</h2>
       <div class="translation-block">
-        <div class="translation-code"><span class="translation-label">src/flight.js · 41–44</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>  <span class="code-keyword">function</span> floor(x, z) {
+        <div class="translation-code"><span class="translation-label">src/flight.js · floor</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>  <span class="code-keyword">function</span> floor(x, z) {
     <span class="code-keyword">const</span> i = (Math.floor(z) - bounds.min.y) * width + Math.floor(x) - bounds.min.x;
     <span class="code-keyword">return</span> Math.max(flightSurface(x, z) + 1.5, heights[i] + 0.75);
   }</code></pre>
@@ -367,7 +351,7 @@
     <section class="screen">
       <h2 class="screen-heading">换个情境试试</h2>
       <div class="quiz-container" id="quiz-4-0">
-        <div class="quiz-question-block" data-correct="0" data-explanation-right="地面和水面共同提供基础下限，空格也有最低高度。" data-explanation-wrong="地面和水面共同提供基础下限，空格也有最低高度。">
+        <div class="quiz-question-block" data-correct="0" data-explanation-right="地面和水面共同提供基础下限，空格也有最低高度。">
           <h3 class="quiz-question">江面上空没有楼也没有树，下降时应在哪里停？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>江面或当地地面较高者以上至少 1.5 米</button>
@@ -379,7 +363,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-4-0')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-4-0')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-4-1">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="只按登记顺序覆盖，矮物体就可能抹掉同格内的高障碍。" data-explanation-wrong="只按登记顺序覆盖，矮物体就可能抹掉同格内的高障碍。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="只按登记顺序覆盖，矮物体就可能抹掉同格内的高障碍。">
           <h3 class="quiz-question">同一格既有矮屋又有高树。写入哪一个高度？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>最后登记的物体</button>
@@ -391,7 +375,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-4-1')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-4-1')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-4-2">
-        <div class="quiz-question-block" data-correct="0" data-explanation-right="只查终点可能跨过整条窄墙。应检查实际步长和经过各格时的高度判断。" data-explanation-wrong="只查终点可能跨过整条窄墙。应检查实际步长和经过各格时的高度判断。">
+        <div class="quiz-question-block" data-correct="0" data-explanation-right="只查终点可能跨过整条窄墙。应检查实际步长和经过各格时的高度判断。">
           <h3 class="quiz-question">只在快速横移时穿过一条窄墙，先验证什么？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>移动途中是否分段检查经过的位置</button>
@@ -428,7 +412,7 @@
     <section class="screen">
       <h2 class="screen-heading">程序从哪里开始装订？</h2>
       <div class="translation-block">
-        <div class="translation-code"><span class="translation-label">build.cjs · 2–5</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code><span class="code-keyword">const</span> fs = require(&quot;node:fs&quot;);
+        <div class="translation-code"><span class="translation-label">build.cjs · read</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code><span class="code-keyword">const</span> fs = require(&quot;node:fs&quot;);
 <span class="code-keyword">const</span> path = require(&quot;node:path&quot;);
 <span class="code-keyword">const</span> read = (file) =&gt; fs.readFileSync(path.join(__dirname, file), &quot;utf8&quot;);
 <span class="code-keyword">let</span> html = read(&quot;index.html&quot;);</code></pre>
@@ -452,7 +436,7 @@
     <section class="screen">
       <h2 class="screen-heading">换个情境试试</h2>
       <div class="quiz-container" id="quiz-5-0">
-        <div class="quiz-question-block" data-correct="0" data-explanation-right="改名不会把被引用的文件装进页面。构建脚本才会读取并嵌入依赖。" data-explanation-wrong="改名不会把被引用的文件装进页面。构建脚本才会读取并嵌入依赖。">
+        <div class="quiz-question-block" data-correct="0" data-explanation-right="改名不会把被引用的文件装进页面。构建脚本才会读取并嵌入依赖。">
           <h3 class="quiz-question">只拷走根目录的 index.html 后，页面缺少校园画面。怎么交付？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>复制重新生成的 hujiang.html</button>
@@ -464,7 +448,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-5-0')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-5-0')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-5-1">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="漫游代码和素材在本地，查看档案馆的原始网页需要连接外部站点。" data-explanation-wrong="漫游代码和素材在本地，查看档案馆的原始网页需要连接外部站点。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="漫游代码和素材在本地，查看档案馆的原始网页需要连接外部站点。">
           <h3 class="quiz-question">断网时校园正常，但点击档案馆原图失败。怎样理解？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>建筑模型未完整嵌入</button>
@@ -476,7 +460,7 @@
         <button class="quiz-check-btn" onclick="checkQuiz('quiz-5-1')">核对答案</button> <button class="quiz-reset-btn" onclick="resetQuiz('quiz-5-1')">重试</button>
       </div>
       <div class="quiz-container" id="quiz-5-2">
-        <div class="quiz-question-block" data-correct="1" data-explanation-right="每次构建都会从开发入口及其引用文件重新生成发行本。" data-explanation-wrong="每次构建都会从开发入口及其引用文件重新生成发行本。">
+        <div class="quiz-question-block" data-correct="1" data-explanation-right="每次构建都会从开发入口及其引用文件重新生成发行本。">
           <h3 class="quiz-question">想让下一次构建仍保留卡片的新说明，应改哪一份？</h3>
           <div class="quiz-options">
             <button class="quiz-option" data-value="0" onclick="selectOption(this)"><span class="quiz-option-radio"></span>只改上次导出的单文件</button>
@@ -521,7 +505,7 @@
       <p>程序保存了一支从校园指向江岸上空的箭头。<code>sky(scene, sunDirection)</code> 把它交给天空，在箭头指向的地方画出日轮和光晕。<button type="button" class="term" style="font:inherit;background:none;border-width:0 0 1.5px" data-definition="模拟来自很远处的光。校园里各处接到的光线互相平行，角度相同。">方向光</button>的灯也沿这支箭头放置，光从那里照回校园。<a href="../src/land.js">天空源码</a></p>
       <div class="translation-block">
         <div class="translation-code">
-          <a class="translation-label" style="position:static;display:block;color:#e9d8bb;opacity:1;text-transform:none;letter-spacing:0;margin-bottom:.6rem" href="../src/explore.js">src/explore.js · 第 18–21 行</a>
+          <a class="translation-label" style="position:static;display:block;color:#e9d8bb;opacity:1;text-transform:none;letter-spacing:0;margin-bottom:.6rem" href="../src/explore.js">src/explore.js · sunDirection</a>
           <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>  <span class="code-keyword">const</span> sunDirection = <span class="code-keyword">new</span> V(<span class="code-number">0.89, 0.43, 0.4</span>).normalize();
   <span class="code-keyword">const</span> sun = <span class="code-keyword">new</span> T.DirectionalLight(<span class="code-number">0xffe4bc, 3.95</span>);
   scene.add(sun, sun.target);

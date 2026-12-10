@@ -1,11 +1,11 @@
 // Render each authored tree and its leaf spray at the same scale for the illustrated catalogue.
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+const { launchBrowser } = require("./browser.cjs");
 const dir = path.resolve(__dirname, "../assets/models");
 const species = ["camphor", "zelkova", "maple"];
 async function run() {
-  const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
+  const browser = await launchBrowser(null);
   try {
     const page = await browser.newPage();
     for (const file of ["three.min.js", "GLTFLoader.r160.js"])
@@ -37,6 +37,9 @@ async function run() {
           ["榉树", "高位帚冠", "低叉扇冠", "窄冠直立"],
           ["三角枫", "多干层冠", "高干疏冠", "低位偏冠"],
         ];
+        const c = new T.OrthographicCamera(-9.1, 9.1, 9.1, -9.1, 0.1, 115);
+        c.position.set(15.3, 12.4, 40.5);
+        c.lookAt(0, 7.9, 0);
         for (let s = 0; s < species.length; s++) {
           const bytes = Uint8Array.from(atob(data[s]), (c) => c.charCodeAt(0));
           const model = await new T.GLTFLoader().parseAsync(bytes.buffer, "");
@@ -61,9 +64,6 @@ async function run() {
                 };
               }
             });
-            const c = new T.OrthographicCamera(-9.1, 9.1, 9.1, -9.1, 0.1, 115);
-            c.position.set(15.3, 12.4, 40.5);
-            c.lookAt(0, 7.9, 0);
             renderer.render(scene, c);
             const x = 22 + index * 440,
               y = 94 + s * 409;

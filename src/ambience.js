@@ -61,13 +61,9 @@ function makeWalkAmbience(trees, volume, readout, shrubs = []) {
         if (!campusMp3Recordings[name]) throw error;
         buffer = await decode(campusMp3Recordings[name]);
       }
-      if (name === "river") {
-        river.start(buffer);
-      } else if (name.startsWith("leaves-")) {
-        leaves.clips.push(buffer);
-      } else {
-        birds.add(name, buffer);
-      }
+      if (name === "river") river.start(buffer);
+      else if (name.startsWith("leaves-")) leaves.clips.push(buffer);
+      else birds.add(name, buffer);
     } catch (error) {
       console.warn("无法读取环境录音", name, error);
     }

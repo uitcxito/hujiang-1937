@@ -49,38 +49,48 @@ function markInstanceRange(attr, first, last) {
   attr.needsUpdate = true;
 }
 
+function makeTreeSlots(capacity, accept, copy, markDirty) {
+  const slots = new Int32Array(capacity).fill(-1);
+  return order => {
+    let count = 0, first = Infinity, last = -1;
+    for (const index of order) {
+      if (accept && !accept(index)) continue;
+      if (slots[count] !== index) {
+        copy(index, count);
+        slots[count] = index;
+        first = Math.min(first, count);
+        last = count;
+      }
+      count++;
+    }
+    if (last >= first) markDirty(first, last);
+    return count;
+  };
+}
+
 // A pass owns its compacted instance attributes. Keep existing slots when the visible order is stable.
 function treeInstances(trees) {
   const matrices = new T.InstancedBufferAttribute(new Float32Array(trees.length * 16), 16).setUsage(T.DynamicDrawUsage);
   const poses = new T.InstancedBufferAttribute(new Float32Array(trees.length * 2), 2).setUsage(T.DynamicDrawUsage);
-  const slots = new Int32Array(trees.length).fill(-1);
+  const compact = makeTreeSlots(trees.length, null, (index, slot) => {
+    const tree = trees[index];
+    tree.transform.toArray(matrices.array, slot * 16);
+    poses.setXY(slot, tree.bendX, tree.bendZ);
+  }, (first, last) => {
+    markInstanceRange(matrices, first, last);
+    markInstanceRange(poses, first, last);
+  });
   const order = [];
   return {
     matrices, poses, count: 0,
     select(frustum, eye, accept) {
-      let count = 0, first = Infinity, last = -1;
       order.length = 0;
       for (let i = 0; i < trees.length; i++) {
         const tree = trees[i];
         if (frustum.intersectsSphere(tree.bounds) && (!accept || accept(tree))) order.push(i);
       }
       if (eye) order.sort((a,b) => trees[a].bucket - trees[b].bucket);
-      for (const i of order) {
-        const tree = trees[i];
-        if (slots[count] !== i) {
-          slots[count] = i;
-          tree.transform.toArray(matrices.array, count * 16);
-          poses.setXY(count, tree.bendX, tree.bendZ);
-          first = Math.min(first,count); last = count;
-        }
-        count++;
-      }
-      if (last >= first) {
-        for (const attr of [matrices, poses]) {
-          markInstanceRange(attr,first,last);
-        }
-      }
-      this.count = count;
+      this.count = compact(order);
     },
   };
 }
@@ -174,9 +184,7 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
     for (const [tier, parts] of tiers.entries()) {
       const main = treeInstances(trees), shadow = tier < 2 ? treeInstances(trees) : null, meshes = [];
       for (const [n,part] of parts.entries()) {
-        const geo = new T.BufferGeometry();
-        geo.setIndex(part.geometry.index);
-        Object.assign(geo.attributes,part.geometry.attributes);
+        const geo = sharedTreeGeometry(part.geometry);
         geo.setAttribute("branchPose",main.poses);
         const original = part.material;
         function material(pass) {
@@ -225,9 +233,7 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
           // Only the 42-54 m overlap needs screen-door coverage. Both batches
           // keep the authored bark geometry, transform and individual branch pose.
           const close = treeInstances(trees), band = treeInstances(trees);
-          const opaqueGeometry = new T.BufferGeometry();
-          opaqueGeometry.setIndex(geo.index);
-          Object.assign(opaqueGeometry.attributes,part.geometry.attributes);
+          const opaqueGeometry = sharedTreeGeometry(part.geometry);
           opaqueGeometry.setAttribute("branchPose",close.poses);
           const opaque = new T.InstancedMesh(opaqueGeometry,material("opaque"),trees.length);
           opaque.name = mesh.name;
@@ -282,7 +288,7 @@ function vegetation(scene, sun, mainCamera, renderer, occluders, walking) {
       mesh.material = usePrepass ? color : single;
       mesh.renderOrder = usePrepass ? 4 : 0;
     }
-    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    updateCameraFrustum(frustum, viewProjection, camera);
     const updateShadow = renderer.shadowMap.enabled && (renderer.shadowMap.autoUpdate || renderer.shadowMap.needsUpdate)
       && sun.castShadow && (sun.shadow.autoUpdate || sun.shadow.needsUpdate);
     if (updateShadow) { sun.shadow.updateMatrices(sun); shadowInstances(sun); }

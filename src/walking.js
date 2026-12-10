@@ -117,9 +117,13 @@ async function findWalkRoute(start, goal, legal, signal) {
     best.set(key, cost);
     push(next);
   }
+  function neighbors(x, z, parent, includeCenter) {
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++)
+        if (includeCenter || dx || dz) consider(x + dx, z + dz, parent);
+  }
   const origin = { x: start.x, z: start.z, cost: 0 };
-  for (let dx = -1; dx <= 1; dx++)
-    for (let dz = -1; dz <= 1; dz++) consider(Math.round(start.x) + dx, Math.round(start.z) + dz, origin);
+  neighbors(Math.round(start.x), Math.round(start.z), origin, true);
   let deadline = performance.now() + 6;
   while (heap.length && !signal.aborted) {
     if (performance.now() >= deadline) {
@@ -144,8 +148,7 @@ async function findWalkRoute(start, goal, legal, signal) {
       }
       return route;
     }
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dz = -1; dz <= 1; dz++) if (dx || dz) consider(node.x + dx, node.z + dz, node);
+    neighbors(node.x, node.z, node, false);
   }
   return [];
 }

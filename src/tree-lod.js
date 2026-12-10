@@ -6,10 +6,20 @@ function atlasDirection(x, y) {
   return new V(a, Math.max(0, 1 - Math.abs(a) - Math.abs(b)), b).normalize();
 }
 
+function updateCameraFrustum(frustum, matrix, camera) {
+  frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+}
+
+function sharedTreeGeometry(source) {
+  const geometry = new T.BufferGeometry();
+  geometry.setIndex(source.index);
+  Object.assign(geometry.attributes, source.attributes);
+  return geometry;
+}
+
 function treeSimplification(part, sprays) {
   const src = part.geometry, idx = src.index, pos = src.attributes.position;
-  const geo = new T.BufferGeometry(), selected = [];
-  Object.assign(geo.attributes, src.attributes);
+  const geo = sharedTreeGeometry(src), selected = [];
   if (sprays) {
     // Each fan has four triangles. Its five vertices are local to this spray.
     const points = new Float32Array(pos.count * 3), v = new V(), center = new V();
@@ -20,7 +30,8 @@ function treeSimplification(part, sprays) {
       center.set(0, 0, 0);
       for (const k of vertices) center.add(v.fromBufferAttribute(pos, k));
       center.divideScalar(vertices.size);
-      for (const k of vertices) v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(1.65).add(center).toArray(points, k * 3);
+      for (const k of vertices)
+        v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(1.65).add(center).toArray(points, k * 3);
       selected.push(...ids);
     }
     geo.setAttribute("position", new T.BufferAttribute(points, 3));
@@ -71,6 +82,7 @@ function treeImpostor(renderer, form) {
   const restore = renderer.getRenderTarget(), alpha = renderer.getClearAlpha();
   const clear = renderer.getClearColor(new T.Color());
   const maps = [];
+  const shapeUniform = () => ({ value: new T.Vector2(middle, extent) });
   renderer.setClearColor(0, 0);
   for (const normals of [false, true]) {
     // The smooth crown normals and depth need less resolution than the colour silhouette.
@@ -79,7 +91,7 @@ function treeImpostor(renderer, form) {
     for (const part of [form.wood, form.leaves]) {
       const original = part.material;
       const mat = new T.ShaderMaterial({
-        uniforms: { image: { value: original.map }, tint: { value: original.color }, shape: { value: new T.Vector2(middle,extent) } },
+        uniforms: { image: { value: original.map }, tint: { value: original.color }, shape: shapeUniform() },
         side: original.side, vertexShader: `varying vec3 n; varying vec2 tex; varying float depth;
           uniform vec2 shape; void main(){
           n=normal;tex=uv;
@@ -141,7 +153,9 @@ function treeImpostor(renderer, form) {
   renderer.setClearColor(clear,alpha);
   const mat = new T.MeshLambertMaterial();
   mat.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,{atlasColor:{value:maps[0]},atlasSurface:{value:maps[1]},treeShape:{value:new T.Vector2(middle,extent)}});
+    Object.assign(shader.uniforms, {
+      atlasColor: { value: maps[0] }, atlasSurface: { value: maps[1] }, treeShape: shapeUniform(),
+    });
     // All four corners share the three atlas frames and their blend weights.
     // Project into each frame in the vertex shader so hidden quad pixels stay cheap.
     const vary = "varying vec4 frameA,frameB,frameC; varying vec3 weights,cells; varying mat3 treeNormal;\n";

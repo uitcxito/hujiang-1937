@@ -1,7 +1,6 @@
 const el = (id) => document.getElementById(id);
 function explore() {
-  const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(61, innerWidth / innerHeight, 0.07, 2500);
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(61, innerWidth / innerHeight, 0.07, 2500);
   scene.fog = new T.FogExp2(0xc6d6d5, 0.00113);
   // RG8 stores the most significant two bytes of Three's directional shadow depth.
   // Keep the standard shadow cameras, bias, PCF tap positions and receiver uniforms.
@@ -60,41 +59,25 @@ function explore() {
   dressAuditoriumPaths(scene);
   const trees = vegetation(scene, sun, camera, renderer, treeOcclusion(architecture), () => mode === "walk");
   trees.trunks.push(...plantCampusGrove(scene, view => view === camera && q === 2));
-  const flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks),
-    blades = grass(scene);
+  const flightSpace = makeFlightSpace(architecture, treeTrunks, landmarks), blades = grass(scene);
   reflectCampusWindows(renderer,scene,landmarks);
-  const gate = byId.get(190),
-    player = new V(),
-    drone = new V(),
-    target = new V(),
-    ray = new T.Raycaster(),
-    keys = new Set();
+  const movementKeys = ["KeyW", "KeyA", "KeyS", "KeyD"];
+  const gate = byId.get(190), keys = new Set(), ray = new T.Raycaster();
+  const player = new V(), drone = new V(), target = new V();
   const walkLook = { yaw: Math.PI / 2, pitch: 0.035 };
   const droneLook = { yaw: 0, pitch: 0 };
   const views = { walk: walkMode, orbit: fullView, drone: droneMode };
   const viewOrder = Object.keys(views);
   // Bird's-eye is an observation camera. A flight stays in progress while looking around.
-  let airborne = false;
-  let mode = "walk",
-    look = walkLook,
-    theta = 0.7,
-    tilt = 0.91,
-    radius = 465,
-    selected = null,
-    q = 1,
-    dirty = true,
-    route = [],
-    routeSearch = null,
-    hintTimer = 0,
-    shadowX = Infinity,
-    shadowZ = Infinity,
-    shadowRange = 0,
-    lastArea = 0;
-  let viewLabel;
+  let mode = "walk", look = walkLook, airborne = false;
+  let theta = 0.7, tilt = 0.91, radius = 465;
+  let selected = null, hintTimer = 0, lastArea = 0, viewLabel;
+  let route = [], routeSearch = null;
+  let q = 1, dirty = true, shadowRange = 0;
+  let shadowX = Infinity, shadowZ = Infinity;
+  const focusScreen = () => screen.focus({ preventScroll: true });
   const ambience = makeWalkAmbience(treeTrunks, el("ambientVolume"), el("ambientValue"), shrubPerches);
-  const eye = 1.66;
-  const walkSpeed = 2.4;
-  const fastWalkSpeed = 4.8;
+  const eye = 1.66, walkSpeed = 2.4, fastWalkSpeed = 4.8;
   const legal = makeWalkSpace(obstacles, treeTrunks, 0.32);
   const drawNearbyMap = makeNearbyMap(() => { dirty = true; });
   const touch = matchMedia("(any-pointer: coarse)");
@@ -111,7 +94,7 @@ function explore() {
     return mapDialog.open || helpDialog.open || menus.some(([, panel]) => !panel.hidden);
   }
   function closePanels() {
-    if (placeCard.contains(document.activeElement)) screen.focus({ preventScroll: true });
+    if (placeCard.contains(document.activeElement)) focusScreen();
     placeCard.hidden = true;
     for (const [button, panel] of menus) {
       if (panel.contains(document.activeElement)) button.focus({ preventScroll: true });
@@ -230,20 +213,10 @@ function explore() {
       }
     }
     const distance = s.style === "gate" ? 11 : Math.max(s.w, s.d) * 0.54 + 9;
+    const angles = [Math.PI - (s.photoView?.azimuth ?? -0.64), 2.52, -2.55, 1.95, -1.7, 0.5, -0.48, 0, Math.PI];
     for (const scale of [1, 1.4, 1.9])
-      for (const a of [
-        Math.PI - (s.photoView?.azimuth ?? -0.64),
-        2.52,
-        -2.55,
-        1.95,
-        -1.7,
-        0.5,
-        -0.48,
-        0,
-        Math.PI,
-      ]) {
-        const x = s.x + Math.sin(a) * distance * scale,
-          z = s.z - Math.cos(a) * distance * scale;
+      for (const a of angles) {
+        const x = s.x + Math.sin(a) * distance * scale, z = s.z - Math.cos(a) * distance * scale;
         if (legal(x, z)) {
           setWalk(x, z, s, { pitch: s.id === 154 ? 0.26 : 0.12 });
           return;
@@ -283,15 +256,7 @@ function explore() {
     el("evidence").textContent = record.observed;
     el("inference").textContent = "复原推定 · " + record.inferred;
     const links = el("photoLinks");
-    links.replaceChildren();
-    for (const [label, url] of record.links || []) {
-      const a = document.createElement("a");
-      a.textContent = label + " ↗";
-      a.href = url;
-      a.target = "_blank";
-      a.rel = "noopener";
-      links.append(a);
-    }
+    links.replaceChildren(...(record.links || []).map(([label, url]) => archiveLink(label + " ↗", url)));
     el("sourceLink").href = record.source;
     el("sourceLink").hidden = record.source === ARCHIVE;
     el("mapSource").href = ARCHIVE;
@@ -332,7 +297,7 @@ function explore() {
       return;
     }
     if (mode !== "walk" || !Number.isFinite(surfaceDistance)) return;
-    if (controls.axes.forward || controls.axes.right || ["KeyW", "KeyA", "KeyS", "KeyD"].some((k) => keys.has(k))) return;
+    if (controls.axes.forward || controls.axes.right || movementKeys.some(k => keys.has(k))) return;
     clearRoute();
     hint();
     if (!ground || ground.distance > surfaceDistance) return showMovementError();
@@ -349,7 +314,7 @@ function explore() {
     dirty = true;
   }
   function walkMode() {
-    screen.focus({ preventScroll: true });
+    focusScreen();
     if (airborne) {
       const landing = findDroneLanding(drone.x, drone.z, legal);
       if (!landing) {
@@ -372,7 +337,8 @@ function explore() {
   // Only packed colour survives a refresh. Attach the same correctly sized
   // depth buffer while drawing either a local strip or the cached campus map.
   function withShadowDepth(map, draw) {
-    const previous = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+    const previous = renderer.getRenderTarget(), face = renderer.getActiveCubeFace();
+    const mip = renderer.getActiveMipmapLevel();
     renderer.setRenderTarget(map);
     if (!depthBuffer) depthBuffer = gl.createRenderbuffer();
     if (depthWidth !== map.width || depthHeight !== map.height) {
@@ -445,7 +411,7 @@ function explore() {
     map.scissorTest = true;
     stripeCamera.copy(shadow.camera);
     stripeCamera.setViewOffset(size,size,x,0,end-x,size);
-    stripeFrustum.setFromProjectionMatrix(stripeMatrix.multiplyMatrices(stripeCamera.projectionMatrix,stripeCamera.matrixWorldInverse));
+    updateCameraFrustum(stripeFrustum, stripeMatrix, stripeCamera);
     trees.shadowInstances(light,stripeFrustum);
     withShadowDepth(map, () => renderShadows([light],stage,view));
     map.scissorTest = false;
@@ -512,12 +478,7 @@ function explore() {
     const depth = (range + 40) / sunDirection.y;
     light.position.copy(light.target.position).addScaledVector(sunDirection, depth);
     Object.assign(light.shadow.camera, {
-      left: -range,
-      right: range,
-      top: range,
-      bottom: -range,
-      near: 0.5,
-      far: 2 * depth,
+      left: -range, right: range, top: range, bottom: -range, near: 0.5, far: 2 * depth,
     });
     if (light === wideLight) cropCampusMap(light.shadow,range,texel);
     light.shadow.bias = -0.04 / (2 * depth);
@@ -553,11 +514,7 @@ function explore() {
         position.z - Math.cos(yaw) * Math.cos(pitch),
       );
     } else {
-      camera.position.set(
-        target.x + radius * Math.sin(tilt) * Math.sin(theta),
-        target.y + radius * Math.cos(tilt),
-        target.z + radius * Math.sin(tilt) * Math.cos(theta),
-      );
+      camera.position.setFromSphericalCoords(radius, tilt, theta).add(target);
       camera.lookAt(target);
     }
     camera.updateMatrixWorld();
@@ -593,10 +550,10 @@ function explore() {
       dirty = true;
       return;
     }
-    const f = axes.forward + Number(keys.has("KeyW")) - Number(keys.has("KeyS")),
-      r = axes.right + Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
+    const axis = (stick, positive, negative) => stick + Number(keys.has(positive)) - Number(keys.has(negative));
+    const f = axis(axes.forward, "KeyW", "KeyS"), r = axis(axes.right, "KeyD", "KeyA");
     const mag = Math.hypot(f, r);
-    const lift = mode === "drone" ? Math.sign(axes.lift + Number(keys.has("KeyE")) - Number(keys.has("KeyQ"))) : 0;
+    const lift = mode === "drone" ? Math.sign(axis(axes.lift, "KeyE", "KeyQ")) : 0;
     if (!mag && !lift) return;
     const distance = (dt * speed) / Math.max(1, mag);
     const { yaw } = look;
@@ -660,13 +617,16 @@ function explore() {
     if (mapDialog.open) drawWatercolor(pos, look.yaw, mode, route, locationName(pos));
     else drawNearbyMap(pos, look.yaw, mode, route);
   }
+  function openDialog(dialog) {
+    release(false);
+    dialog.showModal();
+  }
   function toggleMap() {
     if (mapDialog.open) {
       mapDialog.close();
       return;
     }
-    release(false);
-    mapDialog.showModal();
+    openDialog(mapDialog);
     updateMap();
     el("mapToggle").setAttribute("aria-expanded", "true");
     dirty = true;
@@ -677,11 +637,7 @@ function explore() {
     el("mapToggle").setAttribute("aria-expanded", String(mapDialog.open));
     dirty = true;
   });
-  function showHelp() {
-    release(false);
-    helpDialog.showModal();
-  }
-  el("showHelp").onclick = showHelp;
+  el("showHelp").onclick = () => openDialog(helpDialog);
   function showInitialHelp() {
     const seen = "hujiang.controlsSeen";
     try {
@@ -690,8 +646,8 @@ function explore() {
     } catch {
       // Some offline and private browsing contexts restrict storage.
     }
-    screen.focus({ preventScroll: true });
-    showHelp();
+    focusScreen();
+    openDialog(helpDialog);
   }
   window.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return;
@@ -715,7 +671,7 @@ function explore() {
     }
     if (sceneInputBlocked()) return;
     const liftKey = mode === "drone" && (e.code === "KeyQ" || e.code === "KeyE");
-    if (liftKey || ["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "ShiftRight"].includes(e.code)) {
+    if (liftKey || movementKeys.includes(e.code) || e.code === "ShiftLeft" || e.code === "ShiftRight") {
       e.preventDefault();
       if (!e.code.startsWith("Shift")) clearRoute();
       keys.add(e.code);
@@ -736,7 +692,8 @@ function explore() {
   window.addEventListener("blur", () => release());
   document.addEventListener("visibilitychange", () => release());
   function fitPanels() {
-    document.documentElement.style.setProperty("--visible-height", (window.visualViewport?.height || innerHeight) + "px");
+    const viewportHeight = window.visualViewport?.height || innerHeight;
+    document.documentElement.style.setProperty("--visible-height", viewportHeight + "px");
   }
   fitPanels();
   window.visualViewport?.addEventListener("resize", fitPanels);
@@ -763,13 +720,8 @@ function explore() {
   pinLayer.id = "pins";
   el("view").append(pinLayer);
   const pins = [121, 153, 154, 163, 141, 142, 112, 104, 180, 181, 190].map((id) => {
-    const s = byId.get(id),
-      b = document.createElement("button");
-    b.textContent = s.name.split(" · ")[0];
-    b.onclick = () => {
-      if (placeCard.hidden) focus(s);
-      else card(s);
-    };
+    const s = byId.get(id);
+    const b = siteButton(s.name.split(" · ")[0], () => placeCard.hidden ? focus(s) : card(s));
     pinLayer.append(b);
     return { s, b };
   });
@@ -790,16 +742,8 @@ function explore() {
         y = ((1 - v.y) * innerHeight) / 2;
       const w = s.name.length * 11 + 18;
       const rect = [x - w / 2, y - 20, x + w / 2, y + 2];
-      b.hidden =
-        v.z < 0 ||
-        v.z > 1 ||
-        x < 40 ||
-        x > innerWidth - 38 ||
-        y < 95 ||
-        y > innerHeight - 93 ||
-        used.some(
-          (a) => rect[0] < a[2] + 3 && rect[2] > a[0] - 3 && rect[1] < a[3] + 2 && rect[3] > a[1] - 2,
-        );
+      b.hidden = v.z < 0 || v.z > 1 || x < 40 || x > innerWidth - 38 || y < 95 || y > innerHeight - 93 ||
+        used.some((a) => rect[0] < a[2] + 3 && rect[2] > a[0] - 3 && rect[1] < a[3] + 2 && rect[3] > a[1] - 2);
       if (!b.hidden) {
         used.push(rect);
         b.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-100%)`;
@@ -809,17 +753,18 @@ function explore() {
   el("pinToggle").onchange = () => {
     dirty = true;
   };
+  function siteButton(label, activate) {
+    return Object.assign(document.createElement("button"), { textContent: label, onclick: activate });
+  }
   function list() {
     const q = el("placeQuery").value.trim().toLowerCase();
     el("placeList").replaceChildren();
     for (const s of [gate, ...sites.filter((s) => s !== gate)]) {
       if (![s.name, ...(s.aliases || [])].some((name) => name.toLowerCase().includes(q))) continue;
-      const b = document.createElement("button");
-      b.textContent = s.name;
+      const b = siteButton(s.name, () => focus(s));
       const small = document.createElement("small");
       small.textContent = s.year || "定位 ↗";
       b.append(small);
-      b.onclick = () => focus(s);
       el("placeList").append(b);
     }
   }
@@ -868,22 +813,10 @@ function explore() {
   el("loading").hidden = true;
   showInitialHelp();
   window.hujiang = {
-    sites,
-    scene,
-    camera,
-    renderer,
-    obstacles,
-    treeTrunks,
-    legal,
-    gateView,
-    fullView,
+    sites, scene, camera, renderer, obstacles, treeTrunks, legal, gateView, fullView,
     focus: (id) => focus(byId.get(Number(id))),
-    get mode() {
-      return mode;
-    },
-    get player() {
-      return player.clone();
-    },
+    get mode() { return mode; },
+    get player() { return player.clone(); },
     setView: (x, y, z, r, t, p) => {
       setMode("orbit");
       target.set(x, y, z);

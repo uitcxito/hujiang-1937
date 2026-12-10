@@ -21,18 +21,14 @@ function inPolygon(x, z, poly) {
 }
 function grass(scene) {
   const hallWalls = obstacles.filter((wall) => wall.id === 121);
-  const geom = new T.BufferGeometry(),
-    p = [],
-    col = [],
-    normals = [];
+  const geom = new T.BufferGeometry(), p = [], col = [], normals = [];
   for (let j = 0; j < 16; j++) {
     const a = rand() * 6.28,
       x = between(-0.21, 0.21),
       z = between(-0.21, 0.21),
       w = between(0.004, 0.012),
       h = between(0.055, 0.14);
-    const dx = Math.cos(a) * w,
-      dz = Math.sin(a) * w;
+    const dx = Math.cos(a) * w, dz = Math.sin(a) * w;
     p.push(x - dx, 0, z - dz, x + dx, 0, z + dz, x + dz * 5.2, h, z - dx * 5.2);
     col.push(0.075, 0.13, 0.036, 0.096, 0.16, 0.05, 0.28, 0.32, 0.092);
     for (let i = 0; i < 3; i++) normals.push(0.3 * Math.sin(a), 1, -0.3 * Math.cos(a));
@@ -114,9 +110,7 @@ function grass(scene) {
 // Herbaceous planting at the river margin and in the mapped Biological Garden.
 function riverGarden(scene) {
   const shrubPerches = [];
-  const root = new T.Group(),
-    soil = std(0x66583f), cells = new Map();
-  const pt = (p, x, y, z) => p.push(x, y, z);
+  const root = new T.Group(), soil = std(0x66583f), cells = new Map();
   function cluster(x, z, size, reed) {
     const key = [Math.floor(x/65),Math.floor(z/65)].join("/");
     if (!cells.has(key)) cells.set(key, { positions: [], colours: [] });
@@ -131,19 +125,11 @@ function riverGarden(scene) {
       const height = size * between(0.34, 1.12),
         width = size * (reed ? 0.025 : 0.062),
         reach = height * between(0.23, 0.69);
-      const p0 = [bx - dz * width, y, bz + dx * width],
-        p1 = [bx + dz * width, y, bz - dx * width];
-      const m0 = [
-          bx + dx * reach * 0.36 - dz * width * 0.7,
-          y + height * 0.72,
-          bz + dz * reach * 0.36 + dx * width * 0.7,
-        ],
-        m1 = [
-          bx + dx * reach * 0.36 + dz * width * 0.7,
-          y + height * 0.72,
-          bz + dz * reach * 0.36 - dx * width * 0.7,
-        ],
-        tip = [bx + dx * reach, y + height, bz + dz * reach];
+      const p0 = [bx - dz * width, y, bz + dx * width], p1 = [bx + dz * width, y, bz - dx * width];
+      const midX = bx + dx * reach * 0.36, midZ = bz + dz * reach * 0.36;
+      const midY = y + height * 0.72, halfX = dz * width * 0.7, halfZ = dx * width * 0.7;
+      const m0 = [midX - halfX, midY, midZ + halfZ], m1 = [midX + halfX, midY, midZ - halfZ];
+      const tip = [bx + dx * reach, y + height, bz + dz * reach];
       const light = between(0.8, 1.3);
       for (const [p, t] of [
         [p0, 0.62],
@@ -156,14 +142,13 @@ function riverGarden(scene) {
         [m1, 0.94],
         [tip, 1.24],
       ]) {
-        pt(positions, ...p);
+        positions.push(...p);
         colours.push(0.12 * t * light, 0.18 * t * light, 0.045 * t * light);
       }
     }
   }
   for (const v of [133, 165, 197, 230]) {
-    const lo = 1260,
-      hi = riverU(v) - 24;
+    const lo = 1260, hi = riverU(v) - 24;
     for (let u = lo; u < hi; u += 18) {
       const [x, z] = point(u, v);
       const len = Math.min(15, hi - u) * SCALE;
