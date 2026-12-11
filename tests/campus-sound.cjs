@@ -6,6 +6,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const { simulateWalkAudio } = require("./helpers/walk-audio.cjs");
 
 const root = path.resolve(__dirname, "..");
+const catalog = require("../试听/鸟鸣库/catalog.json");
 const garden = { x: 232.053004, z: -70.005896 }, bank = { x: 279.558566, z: -81.778839 };
 const face = Math.atan2(0.7984765, -0.6020259);
 const pose = (at, point, yaw = face) => ({ at, ...point, yaw });
@@ -94,59 +95,81 @@ async function checkWater(page) {
 }
 
 async function checkChorus(page) {
-  const offsets = [[4, 8], [-12, 4], [20, 2], [-15, -18], [34, 6], [-34, 7], [26, -34]];
-  const shrubs = offsets.map(([dx, dz]) => ({ x: garden.x + dx, z: garden.z + dz }));
-  const options = { seconds: 1200, seed: 193706, poses: [pose(0, garden)], shrubs, traceBirds: true };
-  const { birds } = await page.evaluate(simulateWalkAudio, options);
+  const woods = { x: 137, z: -34 }, shade = { x: -294, z: -9 };
+  const listen = options => page.evaluate(simulateWalkAudio, { seed: 193706, traceBirds: true, ...options });
   const species = bird => bird.name.split("-")[0];
-  assert.equal(new Set(birds.map(b => b.name)).size, 14, "Every take can be heard");
-  const last = new Map(), thirds = [], doves = [];
-  let peakVoices = 0, groupEnd = -Infinity;
-  for (const [i, call] of birds.entries()) {
-    const active = birds.slice(0, i).filter(b => b.end > call.start);
-    assert(!active.some(b => species(b) === species(call)));
-    assert.notEqual(last.get(species(call)), call.name);
-    last.set(species(call), call.name);
-    if (call.hz === 12500) assert(call.start - groupEnd > 1.8);
-    groupEnd = Math.max(groupEnd, call.end);
-    peakVoices = Math.max(peakVoices, active.length + 1);
-    if (call.hz === 6150) {
-      assert.equal(active.length, 2);
-      assert(call.end - call.start <= 2.51);
-      thirds.push(call.start);
-    }
-    if (species(call) === "dove") {
-      assert(call.hz < 12500 && call.gain < 0.30);
-      doves.push(call.start);
+  const siteKey = p => [p.x, p.z].join(",");
+  const { birds } = await listen({ seconds: 1200, poses: [
+    pose(0, woods), pose(590, woods), pose(660, garden), pose(960, garden), pose(990, bank),
+  ] });
+  const takes = new Set(birds.map(b => b.name));
+  assert.equal(takes.size, 31);
+  assert.deepEqual(takes, new Set(catalog.clips.map(c => c.id)));
+  const last = new Map();
+  for (const bird of birds) {
+    const kind = species(bird);
+    assert.notEqual(bird.name, last.get(kind), "Immediate repeat of " + bird.name);
+    last.set(kind, bird.name);
+    if (bird.layer === "distant") {
+      assert(bird.hz > 0 && bird.hz <= 4150 && bird.rate >= 0.96 && bird.rate <= 1.04);
+    } else {
+      assert.equal(bird.layer, "foreground");
+      assert(bird.rate >= 0.985 && bird.rate <= 1.015);
     }
   }
-  assert.equal(peakVoices, 3);
-  for (const [arr, minimum] of [[thirds, 45], [doves, 65]]) {
-    assert(arr.length > 1);
-    assert(arr.slice(1).every((t, i) => t - arr[i] >= minimum));
+  assert.equal(last.size, 7);
+  const trees = new Set(await page.evaluate(() => hujiang.treeTrunks.map(t => [t.x, t.z].join(","))));
+  const leads = birds.filter(b => b.role === "lead");
+  const bouts = new Set();
+  for (const [i, bird] of leads.entries()) {
+    const kind = species(bird);
+    if (kind === "swallow" || kind === "parrotbill") continue;
+    const perch = siteKey(bird.perch);
+    assert(trees.has(perch), "Tree-dwelling lead sang away from a campus tree");
+    if (i && species(leads[i - 1]) === kind && siteKey(leads[i - 1].perch) === perch) bouts.add(perch);
   }
-  const secondWalk = await page.evaluate(simulateWalkAudio, { ...options, seed: 9, seconds: 45 });
-  assert.notDeepEqual(birds.slice(0, 5).map(b => b.name), secondWalk.birds.slice(0, 5).map(b => b.name));
-  // A single tree on the listener's right stays planted as the listener turns 180°.
-  const gate = { x: -300, z: 0 };
-  const turn = await page.evaluate(simulateWalkAudio, {
-    seed: 5, seconds: 5, trees: [{ x: gate.x + 10, z: gate.z }], traceBirds: true, render: true,
-    poses: [pose(0, gate, 0), pose(0.28, gate, 0), pose(0.45, gate, Math.PI)], probes: [0.2, 0.6],
-  });
+  assert(bouts.size > 1, "Multi-phrase lead bouts on several different real trees");
+
+  const dense = await listen({ seconds: 180, poses: [pose(0, woods)] });
+  const scattered = await listen({ seconds: 180, poses: [pose(0, shade)] });
+  for (const layer of ["foreground", "distant"]) {
+    const count = scene => scene.birds.filter(b => b.layer === layer).length;
+    assert(count(scattered) > 0 && count(dense) >= count(scattered) * 1.5, layer + " density contrast");
+    console.log(layer + " calls in 3 minutes: woods " + count(dense) + ", shade " + count(scattered));
+  }
+
+  // Cross the reset threshold in one mixer update, mid-phrase in both layers.
+  const jump = await listen({ seconds: 12, poses: [pose(0, woods), pose(4.6, woods),
+    pose(4.61, { x: woods.x + 18.1, z: woods.z })], probes: [4.6, 4.78] });
+  const crossing = jump.birds.filter(b => b.start <= 4.6 && b.end > 4.78);
+  assert.deepEqual(new Set(crossing.map(b => b.layer)), new Set(["foreground", "distant"]));
+  assert(jump.samples[0].birds.length >= 2);
+  assert.deepEqual(jump.samples[1].birds, [], "Old sources stopped before their natural ends");
+  assert(jump.birds.some(b => b.start > 4.78), "Birds resume at the new location");
+
+  // Turn during a single audible phrase and check the actual rendered stereo mix.
+  const gate = { x: -300, z: 0 }, tree = { x: gate.x + 10, z: gate.z };
+  const preview = await listen({ seed: 5, seconds: 8, trees: [tree], shrubs: [], poses: [pose(0, gate, 0)] });
+  const call = preview.birds[0];
+  assert.deepEqual(call.perch, tree);
+  const mid = call.start + Math.min(1.1, (call.end - call.start) * 0.42);
+  const turn = await listen({ seed: 5, seconds: Math.ceil(call.end + 0.5), trees: [tree], shrubs: [], render: true,
+    poses: [pose(0, gate, 0), pose(mid, gate, 0), pose(mid + 0.3, gate, Math.PI)],
+    probes: [mid - 0.15, mid + 0.55] });
   const [before, after] = turn.samples.map(s => s.birds[0]);
   assert.equal(before[0], after[0]);
-  assert(before[1] > 0.7 && after[1] < -0.7);
-  const sides = await page.evaluate(() => {
+  assert(before[1] > 0.42 && after[1] < -0.42);
+  const sides = await page.evaluate(([a0, a1, b0, b1]) => {
     const a = walkAudioRender;
-    return [[0.1, 0.27], [0.7, 0.91]].map(([t0, t1]) => [0, 1].map(c => {
-      const samples = a.getChannelData(c).subarray(t0 * a.sampleRate, t1 * a.sampleRate);
+    return [[a0, a1], [b0, b1]].map(([t0, t1]) => [0, 1].map(c => {
+      const samples = a.getChannelData(c).subarray(Math.round(t0 * a.sampleRate), Math.round(t1 * a.sampleRate));
       return samples.reduce((sum, v) => sum + v * v, 0);
     }));
-  });
-  assert(sides[0][1] > 2 * sides[0][0] && sides[1][0] > 2 * sides[1][1], "Audible stereo image follows the turn");
-  const sparse = await page.evaluate(simulateWalkAudio, { ...options, seconds: 120, trees: [], shrubs: [] });
-  assert(sparse.birds.length && sparse.birds.every(b => species(b) === "swallow" && b.hz === 12500));
-  console.log(`20 min: all 14 takes, ${thirds.length} brief third voices, ${doves.length} distant dove calls. Perch direction and quiet gaps passed.`);
+  }, [call.start + 0.25, mid - 0.05, mid + 0.45, Math.min(call.end - 0.2, mid + 1.1)]);
+  assert(sides[0][1] > 1.8 * sides[0][0] && sides[1][0] > 1.8 * sides[1][1], "Audible stereo image follows the turn");
+  const sparse = await listen({ seconds: 120, poses: [pose(0, shade)], trees: [], shrubs: [] });
+  assert(sparse.birds.length > 1 && sparse.birds.every(b => species(b) === "swallow" && b.layer === "foreground"));
+  console.log("20 minutes: 31 takes, 7 species, " + bouts.size + " distinct trees with repeated lead phrases.");
 }
 
 async function check() {
@@ -155,7 +178,10 @@ async function check() {
     const page = await browser.newPage({ offline: true });
     await page.goto(pathToFileURL(path.resolve(root, process.argv[2] || "hujiang.html")).href);
     await page.waitForFunction(() => window.hujiang);
-    assert.equal(await page.locator("#birdCredits li").count(), 14);
+    const observations = new Set(catalog.clips.map(c => c.observation));
+    const credits = page.locator("#birdCredits li");
+    assert.equal(await credits.count(), observations.size);
+    assert.deepEqual(new Set(await credits.locator("a:first-of-type").evaluateAll(links => links.map(a => a.href))), observations);
     // Sample the hand-drawn lines at several different latitudes. Walk from the
     // campus across both boundaries checking that approaching the river never gets quieter.
     await page.evaluate(() => {

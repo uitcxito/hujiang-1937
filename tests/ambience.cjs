@@ -180,7 +180,7 @@ async function check() {
       }
       await mobile.waitForFunction(() => soundProbe.output && soundProbe.rms(soundProbe.output) > 0.006);
       if (action === "ground") {
-        await mobile.waitForFunction(() => codecs.mp3 === 4 && codecs.flac === 14 && soundProbe.loops === 1);
+        await mobile.waitForFunction(() => codecs.mp3 === 35 && codecs.flac === 0 && soundProbe.loops === 1);
         assert.equal(await mobile.evaluate(() => codecs.ogg), 4);
         // The fallback must play the water, as well as decode the file.
         await mobile.evaluate(() => hujiang.focus(181));

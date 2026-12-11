@@ -813,7 +813,7 @@ function explore() {
   el("loading").hidden = true;
   showInitialHelp();
   window.hujiang = {
-    sites, scene, camera, renderer, obstacles, treeTrunks, legal, gateView, fullView,
+    sites, scene, camera, renderer, obstacles, treeTrunks, shrubPerches, legal, gateView, fullView,
     focus: (id) => focus(byId.get(Number(id))),
     get mode() { return mode; },
     get player() { return player.clone(); },

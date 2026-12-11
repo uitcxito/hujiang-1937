@@ -1,7 +1,7 @@
 // Run the page's own mixer against a repeatable walk. A virtual clock advances
 // quiet minutes quickly. For an audition the same events drive native Web Audio.
 async function simulateWalkAudio({ seconds, seed, poses, probes = [], trees = hujiang.treeTrunks,
-  shrubs = [], render = false, soloWater = false, volumePercent, traceBirds = false }) {
+  shrubs = hujiang.shrubPerches, render = false, soloWater = false, volumePercent, traceBirds = false }) {
   const rate = 48000;
   const offline = new OfflineAudioContext(render ? 4 : 2, render ? seconds * rate : 1, rate);
   const bytesByURL = new Map(), clips = new Map(), names = new Map();
@@ -15,7 +15,7 @@ async function simulateWalkAudio({ seconds, seed, poses, probes = [], trees = hu
 
   const mix = offline.createGain(), outputs = new Map(), pending = [], gusts = [], samples = [];
   let now = 0, filter;
-  const levels = {}, birds = [], values = new WeakMap();
+  const levels = {}, birds = [], values = new WeakMap(), phrases = new WeakMap();
   function track(node) {
     const connect = node.connect.bind(node);
     node.connect = (dest) => { outputs.set(node, dest); return connect(dest); };
@@ -31,35 +31,43 @@ async function simulateWalkAudio({ seconds, seed, poses, probes = [], trees = hu
     const start = source.start.bind(source);
     const stop = source.stop.bind(source);
     let started = false;
-    source.start = () => {
-      if (render && (source.loop || !soloWater)) { start(now); started = true; }
+    source.start = (when = 0, offset = 0, duration) => {
+      const at = Math.max(now, when);
+      if (render && (source.loop || !soloWater)) {
+        if (duration === undefined) start(at, offset);
+        else start(at, offset, duration);
+        started = true;
+      }
       if (source.loop) return;
-      const end = now + source.buffer.duration;
+      const available = Math.max(0, source.buffer.duration - offset);
+      const end = at + Math.min(duration ?? available, available) / source.playbackRate.value;
       const name = names.get(source.buffer);
       const item = { source, end, name };
       pending.push(item);
-      if (name.startsWith("leaves-")) gusts.push({ name, start: now, end, ...levels });
+      if (name.startsWith("leaves-")) gusts.push({ name, start: at, end, ...levels });
       else if (traceBirds) {
         const gain = outputs.get(source), tone = outputs.get(gain);
         item.pan = outputs.get(tone).pan;
-        birds.push({ name, start: now, end, hz: tone.frequency.value,
-          pan: values.get(item.pan), gain: values.get(gain.gain) });
+        birds.push({ name, start: at, end, offset, rate: source.playbackRate.value, ...phrases.get(source) });
       }
     };
-    source.stop = () => {
-      if (started) stop(now);
+    source.stop = (when = 0) => {
+      const at = Math.max(now, when);
+      if (started) stop(at);
       const item = pending.find(e => e.source === source);
-      if (item) item.end = now;
+      if (item) item.end = Math.min(item.end, at);
     };
     // These connections must still exist when the scheduled audio is rendered.
     if (render) source.disconnect = () => {};
     return source;
   }
   const context = {
-    get currentTime() { return now; },
+    get currentTime() { return now; }, sampleRate: rate,
     state: "running", destination: mix, resume: async () => {}, suspend: async () => {},
     decodeAudioData: async (data) => clips.get(data),
     createBufferSource: createSource,
+    createBuffer: (...args) => offline.createBuffer(...args),
+    createConvolver: () => offline.createConvolver(),
     createBiquadFilter: () => (filter = track(offline.createBiquadFilter())),
     createGain: () => track(offline.createGain()),
     createWaveShaper: () => offline.createWaveShaper(),
@@ -76,7 +84,8 @@ async function simulateWalkAudio({ seconds, seed, poses, probes = [], trees = hu
     };
     const volume = document.createElement("input");
     volume.type = "range";
-    const controller = makeWalkAmbience(trees, volume, document.createElement("output"), shrubs);
+    const controller = makeWalkAmbience(trees, volume, document.createElement("output"), shrubs,
+      traceBirds ? (source, phrase) => phrases.set(source, phrase) : undefined);
     volume.value = volumePercent ?? document.querySelector("#ambientVolume").defaultValue;
     controller.unlock();
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -111,10 +120,15 @@ async function simulateWalkAudio({ seconds, seed, poses, probes = [], trees = hu
       while (segment + 1 < poses.length && poses[segment + 1].at <= now) segment++;
       const a = poses[segment], b = poses[segment + 1] || a;
       const u = b === a ? 0 : (now - a.at) / (b.at - a.at);
-      controller.update({ x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u }, a.yaw + (b.yaw - a.yaw) * u);
+      const x = a.x + (b.x - a.x) * u, z = a.z + (b.z - a.z) * u;
+      controller.update({ x, z }, a.yaw + (b.yaw - a.yaw) * u);
       if (samples.length < probes.length && now >= probes[samples.length]) {
         const sample = { ...levels };
-        if (traceBirds) sample.birds = pending.filter(n => n.pan).map(n => [n.name, values.get(n.pan)]);
+        if (traceBirds) {
+          const habitat = birdHabitat(x, z, shoreDistance(x, z), trees, shrubs);
+          Object.assign(sample, { groveDensity: habitat.grove, farDensity: habitat.farDensity, bank: habitat.bank });
+          sample.birds = pending.filter(n => n.pan).map(n => [n.name, values.get(n.pan)]);
+        }
         samples.push(sample);
       }
     }

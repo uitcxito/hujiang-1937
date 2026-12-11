@@ -1,4 +1,4 @@
-function makeWalkAmbience(trees, volume, readout, shrubs = []) {
+function makeWalkAmbience(trees, volume, readout, shrubs = [], onBirdPhrase) {
   const Context = window.AudioContext || window.webkitAudioContext;
   const savedVolume = "hujiang.walkVolume";
   try {
@@ -94,10 +94,15 @@ function makeWalkAmbience(trees, volume, readout, shrubs = []) {
       ceiling.connect(master);
       river = makeRiverAudio(context, ceiling, fieldCompressor, blend);
       const birdBus = context.createGain();
-      // Approved bird stem at the default listening volume (70%).
-      birdBus.gain.value = 0.82916 * 10 ** (-1.78 / 20) / (0.85 * 0.7);
-      birdBus.connect(ceiling);
-      birds = makeCampusBirdsong(context, birdBus, trees, shrubs);
+      const birdComp = context.createDynamicsCompressor();
+      birdComp.threshold.value = -16;
+      birdComp.knee.value = 12;
+      birdComp.ratio.value = 3.5;
+      birdComp.attack.value = 0.008;
+      birdComp.release.value = 0.18;
+      birdBus.gain.value = 1.68;
+      birdBus.connect(birdComp).connect(ceiling);
+      birds = makeCampusBirdsong(context, birdBus, trees, shrubs, onBirdPhrase);
       leafFilter = context.createBiquadFilter();
       leafFilter.type = "lowpass";
       leafGain = context.createGain();
